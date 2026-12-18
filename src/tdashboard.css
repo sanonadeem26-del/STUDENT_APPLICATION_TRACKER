@@ -1,0 +1,74 @@
+@import './sdashboard.css';
+/* Teacher application review */
+.teacher-application-link { color: #148b85; font-weight: 700; text-decoration: none; }
+.teacher-application-link:hover { text-decoration: underline; }
+.teacher-detail-card { padding: clamp(20px, 4vw, 34px); border: 1px solid #e7ecf2; border-radius: 15px; background: white; box-shadow: 0 8px 24px #1a33520a; }
+.teacher-detail-card h2 { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 24px; color: #132a50; }
+.teacher-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin: 0; }
+.teacher-detail-grid dt { margin-bottom: 6px; color: #8995a7; font-size: 12px; font-weight: 700; text-transform: uppercase; }
+.teacher-detail-grid dd { margin: 0; color: #344b6b; }
+.teacher-detail-description { margin-top: 24px; padding-top: 20px; border-top: 1px solid #edf0f4; }
+.teacher-detail-description h3 { margin: 0 0 10px; color: #263c5b; }
+.teacher-detail-description p { margin: 0; color: #46556c; line-height: 1.7; white-space: pre-wrap; }
+.teacher-attachments { margin-top: 24px; padding-top: 20px; border-top: 1px solid #edf0f4; }
+.teacher-attachments h3 { margin: 0 0 12px; color: #263c5b; }
+.teacher-attachments > p { color: #76849a; font-size: 13px; }
+.teacher-attachments ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.teacher-attachments li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 14px; padding: 13px 14px; border: 1px solid #edf0f4; border-radius: 10px; background: #fbfcfe; }
+.teacher-attachments li > div { display: grid; min-width: 0; gap: 5px; }
+.teacher-attachments li strong { overflow-wrap: anywhere; color: #344b6b; font-size: 13px; }
+.teacher-attachments li span { color: #8995a7; font-size: 11px; }
+.teacher-attachments button { padding: 8px 12px; border: 0; border-radius: 8px; background: #1659a7; color: white; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.teacher-attachments button:hover:not(:disabled) { background: #104987; }
+.teacher-attachments button:disabled { cursor: wait; opacity: .65; }
+.teacher-attachments-error { grid-column: 1 / -1; margin: 0; color: #b42318 !important; font-size: 12px !important; }
+.teacher-response-form { display: grid; gap: 10px; margin-top: 26px; }
+.teacher-response-form label { color: #344b6b; font-size: 14px; font-weight: 700; }
+.teacher-response-form textarea { width: 100%; min-height: 140px; padding: 12px 14px; border: 1px solid #ccd7e5; border-radius: 10px; color: #1d2b43; font: inherit; resize: vertical; }
+.teacher-response-form textarea:focus { border-color: #19a293; outline: 3px solid #19a2931b; }
+.teacher-decision-actions { display: flex; gap: 10px; margin-top: 4px; }
+.teacher-decision-actions button { padding: 11px 18px; border: 0; border-radius: 9px; background: #148b85; color: white; font: inherit; font-weight: 700; cursor: pointer; }
+.teacher-decision-actions button + button { background: #b42318; }
+.teacher-decision-actions button:disabled { opacity: .6; cursor: wait; }
+.teacher-message-error { color: #b42318; }
+.teacher-message-success { color: #18794e; }
+@media(max-width: 580px) { .teacher-detail-grid { grid-template-columns: 1fr; } }
+
+/* Match the Student Dashboard shell and surfaces */
+.teacher-dashboard { min-height: 100vh; background: #dce9f8; }
+.teacher-sidebar { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; align-items: stretch; width: 264px; flex-shrink: 0; padding: 32px 18px; background: linear-gradient(165deg, #102e63 0%, #09214d 65%, #071b42 100%); }
+.teacher-sidebar::after { position: absolute; z-index: -1; content: ""; left: -25%; right: -20%; bottom: -30px; height: 245px; opacity: .32; background: linear-gradient(165deg, transparent 10%, #1c64cc 11%, #1755b4 55%, #0d3d8c 56%); clip-path: polygon(0 38%, 35% 20%, 58% 29%, 100% 4%, 100% 100%, 0 100%); }
+.teacher-sidebar .teacher-portal-logo { display: block; width: 136px; height: 136px; object-fit: contain; align-self: center; margin: 4px auto 18px; border-radius: 50%; }
+.teacher-sidebar h2 { margin: 0 0 26px; padding: 0 0 22px; border-bottom: 1px solid #ffffff35; text-align: center; color: #fff; font-size: 20px; }
+.teacher-sidebar nav { gap: 10px; }
+.teacher-sidebar nav a, .teacher-sidebar nav button { display: flex; align-items: center; min-height: 54px; padding: 13px 16px; border: 0; border-radius: 15px; background: transparent; color: #edf4ff; font: inherit; font-size: 15px; text-decoration: none; cursor: pointer; }
+.teacher-sidebar nav a.active, .teacher-sidebar nav a:hover, .teacher-sidebar nav button:hover { background: linear-gradient(110deg, #2769d8, #2455b8); color: #fff; box-shadow: 0 10px 24px #061b493d; }
+.teacher-main { position: relative; isolation: isolate; overflow: hidden; padding: clamp(28px, 4vw, 54px); background: linear-gradient(120deg, #eaf3ffdf, #d8e8f8c9), url('./assets/uet.jpg') center 45% / cover fixed; }
+.teacher-main::before { position: absolute; z-index: -1; content: ""; inset: 0; background: linear-gradient(180deg, #ffffff40, #b9d2ee52); backdrop-filter: blur(1px); }
+.teacher-header { align-items: flex-start; margin-bottom: 34px; }
+.teacher-header-actions { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; }
+.teacher-header h1 { margin: 0 0 8px; color: #102d60; font-size: clamp(30px, 4vw, 48px); }
+.teacher-header .teacher-welcome-label { margin: 0 0 2px; color: #163765; font-size: clamp(18px, 2vw, 25px); font-weight: 750; }
+.teacher-header div > p:last-child { color: #27456e; font-size: 16px; }
+.teacher-avatar { display: grid; place-items: center; width: auto; min-width: 120px; height: auto; min-height: 52px; padding: 10px 18px; border: 1px solid #ffffffa8; border-radius: 18px; background: #ffffffbd; box-shadow: 0 8px 24px #15366a1a; color: #15366a; font-weight: 700; }
+.teacher-card { border: 1px solid #ffffffdf; border-radius: 24px; background: #ffffffd9; box-shadow: 0 18px 45px #173b681c, inset 0 1px #fff; backdrop-filter: blur(14px); }
+.teacher-card h3 { color: #183764; }
+.teacher-number { color: #132a50; font-size: 38px; }
+.teacher-applications { padding: 24px; border: 1px solid #ffffffd9; border-radius: 24px; background: #ffffffdf; box-shadow: 0 18px 45px #173b681c; backdrop-filter: blur(14px); }
+.teacher-applications h2 { color: #163765; }
+.teacher-applications th { background: #dce8f8; color: #36547e; }
+.teacher-applications td { color: #18345f; }
+.teacher-application-link { color: #18345f; }
+.teacher-view-btn { color: #1659c7; }
+@media(max-width: 850px) { .teacher-sidebar { width: 220px; } }
+@media(max-width: 580px) {
+ .teacher-dashboard { flex-direction: column; }
+ .teacher-sidebar { width: 100%; padding: 16px; }
+ .teacher-sidebar .teacher-portal-logo { width: 76px; height: 76px; margin: 0 auto 10px; }
+ .teacher-sidebar h2 { margin-bottom: 12px; padding-bottom: 10px; }
+ .teacher-sidebar nav { flex-direction: row; flex-wrap: wrap; }
+ .teacher-sidebar nav a, .teacher-sidebar nav button { min-height: unset; padding: 10px 12px; }
+ .teacher-main { padding: 24px 15px; background-attachment: scroll; }
+ .teacher-header-actions { gap: 8px; }
+ .teacher-applications { padding: 18px; }
+}

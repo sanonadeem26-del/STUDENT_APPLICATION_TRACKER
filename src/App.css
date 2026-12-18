@@ -1,0 +1,59 @@
+.landing-page {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 100svh;
+  overflow: hidden;
+  background: #dceaff;
+}
+
+.landing-artwork {
+  position: relative;
+  display: block;
+  width: min(100vw, 177.9979svh);
+  height: auto;
+  aspect-ratio: 1672 / 939;
+}
+
+.landing-artwork img { display: block; width: 100%; height: 100%; object-fit: contain; }
+
+.landing-card-link {
+  position: absolute;
+  top: 45.8%;
+  width: 23.3%;
+  height: 37.1%;
+  border-radius: 28px;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.teacher-card-link {
+  left: 51%;
+}
+.student-card-link { left: 25.7%; }
+
+.landing-admin-link {
+  position: absolute;
+  right: 3.5%;
+  bottom: 2.2%;
+  padding: 5px 8px;
+  border-radius: 6px;
+  color: #e4eeff;
+  font-size: clamp(9px, .8vw, 12px);
+  font-weight: 600;
+  text-decoration: none;
+  opacity: .82;
+}
+.landing-admin-link:hover, .landing-admin-link:focus-visible { background: #ffffff18; opacity: 1; text-decoration: underline; }
+
+.landing-card-link:focus-visible {
+  outline: 4px solid #fff;
+  outline-offset: 4px;
+  box-shadow: 0 0 0 8px #1555c9;
+}
+
+@media (max-aspect-ratio: 4 / 3) {
+  .landing-page { overflow: auto; }
+  .landing-artwork { width: 100%; align-self: center; }
+}
