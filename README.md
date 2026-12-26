@@ -59,7 +59,6 @@ It also integrates AI-powered application analysis using Ollama to help reviewer
 | AI Integration | Ollama |
 | AI Model | Qwen3:4b |
 | PDF Processing | PDF text extraction |
-| Testing | Node.js test runner |
 | Version Control | Git, GitHub |
 
 ## System Architecture
