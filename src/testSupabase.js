@@ -1,15 +1,16 @@
-import { supabase } from './supabaseClient';
+import { supabase } from './lib/supabaseClient.js';
 
 async function testConnection() {
-    const { data, error } = await supabase
-        .from('students')
-        .select('*');
+    try {
+        const { count, error } = await supabase
+            .from('students')
+            .select('id', { count: 'exact', head: true });
 
-    if (error) {
-        console.log('Supabase connection error:', error.message);
-    } else {
-        console.log('Supabase connected successfully!');
-        console.log(data);
+        if (error) throw error;
+
+        console.log(`Supabase connected successfully. Student rows visible: ${count ?? 0}.`);
+    } catch (error) {
+        console.error('Supabase connection error:', error.message || error);
     }
 }
 
