@@ -28,3 +28,13 @@ backend/.env.*
 *.njsproj
 *.sln
 *.sw?
+
+.env
+.env.*
+!.env.example
+
+backend/teacher-credentials.json
+backend/teachers.json
+
+node_modules/
+dist/

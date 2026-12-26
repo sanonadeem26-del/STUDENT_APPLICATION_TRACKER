@@ -1,90 +1,216 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import logo from './assets/uet.jpg';
-import { supabase } from './lib/supabaseClient.js';
-import './admin.css';
 
-function AdminLogin() {
+import { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import logo from './assets/uet.jpg';
+import './admin.css';
+import { supabase } from './lib/supabaseClient.js';
+
+async function getDepartmentAdmin(userId) {
+    return supabase
+        .from('department_admins')
+        .select('id, full_name, email, department')
+        .eq('id', userId)
+        .maybeSingle();
+}
+
+async function getTeacherProfile(userId) {
+    return supabase
+        .from('teachers')
+        .select('id, full_name, email, department')
+        .eq('id', userId)
+        .maybeSingle();
+}
+
+async function redirectUser(userId, navigate) {
+    const { data: admin, error: adminError } =
+        await getDepartmentAdmin(userId);
+
+    if (adminError) throw adminError;
+
+    if (admin) {
+        navigate('/admin/dashboard', {
+            replace: true,
+            state: { admin }
+        });
+        return;
+    }
+
+    const { data: teacher, error: teacherError } =
+        await getTeacherProfile(userId);
+
+    if (teacherError) throw teacherError;
+
+    if (teacher) {
+        navigate('/tdashboard', {
+            replace: true,
+            state: { teacher }
+        });
+        return;
+    }
+
+    await supabase.auth.signOut({ scope: 'local' });
+
+    throw new Error(
+        'This account is not registered as an admin or teacher.'
+    );
+}
+
+function Admin() {
     const navigate = useNavigate();
+    const location = useLocation();
+    const loginRole = location.pathname === '/teacher' ? 'TEACHER' : 'ADMIN';
+
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
 
+    useEffect(() => {
+        let active = true;
+
+        async function restoreSession() {
+            try {
+                const { data, error: authError } =
+                    await supabase.auth.getUser();
+
+                if (!active || authError || !data.user) return;
+
+                await redirectUser(data.user.id, (path, options) => {
+                    if (active) navigate(path, options);
+                });
+            } catch (err) {
+                if (active) {
+                    console.error('Session verification error:', err);
+                    setError(err.message);
+                }
+            }
+        }
+
+        restoreSession();
+
+        return () => {
+            active = false;
+        };
+    }, [navigate]);
+
     async function handleSubmit(event) {
         event.preventDefault();
+
         setLoading(true);
         setError('');
 
         try {
-            const { data, error: signInError } = await supabase.auth.signInWithPassword({
-                email: email.trim(),
-                password,
-            });
+            const { data, error: authError } =
+                await supabase.auth.signInWithPassword({
+                    email: email.trim(),
+                    password
+                });
 
-            if (signInError) throw signInError;
-            if (!data.user) throw new Error('Sign-in did not return an account. Please try again.');
+            if (authError) throw authError;
 
-            const { data: adminProfile, error: profileError } = await supabase
-                .from('admins')
-                .select('id')
-                .eq('id', data.user.id)
-                .maybeSingle();
-
-            if (profileError) throw profileError;
-            if (!adminProfile) {
-                await supabase.auth.signOut({ scope: 'local' });
-                throw new Error('This account is not authorized for the Admin Panel. Ask an administrator to provision your account.');
+            if (!data.user) {
+                throw new Error('Login failed. Please try again.');
             }
 
-            navigate('/admin/dashboard', { replace: true });
+            await redirectUser(data.user.id, navigate);
+
         } catch (submitError) {
-            setError(submitError.message || 'Unable to sign in. Check your connection and try again.');
+            console.error('Common login error:', submitError);
+
+            setError(
+                submitError.message ||
+                'Unable to sign in. Please check your details.'
+            );
         } finally {
             setLoading(false);
         }
     }
 
     return (
-        <main className="admin-auth-page">
-            <section className="admin-auth-card">
-                <img className="admin-auth-logo" src={logo} alt="University of Engineering and Technology" />
-                <p className="admin-eyebrow">STUDENT APPLICATION TRACKER</p>
-                <h1>Admin sign in</h1>
-                <p className="admin-muted">Sign in with an administrator account provisioned for this system.</p>
+        <>
+            <div className="theader">
+                <img
+                    src={logo}
+                    alt="University logo"
+                    width="150"
+                />
+            </div>
 
-                <form className="admin-form" onSubmit={handleSubmit}>
-                    <label htmlFor="admin-email">Email address</label>
+            <main className="tbody">
+                <h1 className="answer">
+                    {loginRole} SIGN IN
+                </h1>
+
+                <form
+                    className="student-auth-form"
+                    onSubmit={handleSubmit}
+                >
+                    <label
+                        className="student-field-label"
+                        htmlFor="staff-email"
+                    >
+                        EMAIL ADDRESS
+                    </label>
+
                     <input
-                        id="admin-email"
+                        id="staff-email"
+                        className="it"
                         type="email"
                         autoComplete="username"
+                        placeholder="Enter your email"
                         value={email}
-                        onChange={event => setEmail(event.target.value)}
+                        onChange={(event) =>
+                            setEmail(event.target.value)
+                        }
                         required
                     />
 
-                    <label htmlFor="admin-password">Password</label>
+                    <label
+                        className="student-field-label"
+                        htmlFor="staff-password"
+                    >
+                        PASSWORD
+                    </label>
+
                     <input
-                        id="admin-password"
+                        id="staff-password"
+                        className="it2"
                         type="password"
                         autoComplete="current-password"
+                        placeholder="Enter your password"
                         value={password}
-                        onChange={event => setPassword(event.target.value)}
+                        onChange={(event) =>
+                            setPassword(event.target.value)
+                        }
                         required
                     />
 
-                    {error && <p className="admin-error" role="alert">{error}</p>}
+                    {error && (
+                        <p
+                            className="student-auth-error"
+                            role="alert"
+                        >
+                            {error}
+                        </p>
+                    )}
 
-                    <button className="admin-primary-button" type="submit" disabled={loading}>
-                        {loading ? 'Verifying…' : 'Sign in'}
-                    </button>
+                    <div className="c">
+                        <button
+                            className="login1"
+                            type="submit"
+                            disabled={loading}
+                        >
+                            {loading ? 'PLEASE WAIT…' : 'LOGIN'}
+                        </button>
+                    </div>
                 </form>
 
-                <Link className="admin-back-link" to="/">Back to home</Link>
-            </section>
-        </main>
+                <div className="x">
+                    <Link to="/">Back to Home</Link>
+                </div>
+            </main>
+        </>
     );
 }
 
-export default AdminLogin;
+export default Admin;

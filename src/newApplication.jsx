@@ -1,383 +1,1468 @@
-import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+
+// import { useEffect, useState } from 'react';
+// import { Link, useLocation, useNavigate } from 'react-router-dom';
+// import { supabase } from './lib/supabaseClient.js';
+// import './newApplication.css';
+
+// const MAX_ATTACHMENTS = 5;
+// const MAX_FILE_SIZE = 10 * 1024 * 1024;
+// const MAX_EXPLANATION_LENGTH = 1500;
+// const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+// const ALLOWED_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png', 'docx'];
+
+// function createId() {
+//     return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+// }
+
+// function fileExtension(fileName) {
+//     return fileName.split('.').pop()?.toLowerCase() || '';
+// }
+
+// function formatFileSize(bytes) {
+//     if (bytes < 1024 * 1024) {
+//         return `${(bytes / 1024).toFixed(1)} KB`;
+//     }
+
+//     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+// }
+
+// async function testAuthentication() {
+//     const { data, error } = await supabase.auth.getSession();
+
+//     if (error || !data.session) {
+//         console.error('FRONTEND SESSION ERROR:', error);
+//         alert('No active session. Please log in.');
+//         return;
+//     }
+
+//     console.log('Frontend user:', data.session.user.id);
+
+//     const response = await fetch(
+//         'http://localhost:5000/api/test-auth',
+//         {
+//             headers: {
+//                 Authorization: `Bearer ${data.session.access_token}`,
+//             },
+//         }
+//     );
+
+//     const result = await response.json();
+
+//     console.log('Backend authentication result:', result);
+//     alert(JSON.stringify(result));
+// }
+
+// function NewApplication() {
+//     const navigate = useNavigate();
+//     const location = useLocation();
+
+//     const previousDraft = location.state || {};
+
+//     const [applicationType, setApplicationType] = useState(
+//         previousDraft.applicationType || ''
+//     );
+
+//     const [issueExplanation, setIssueExplanation] = useState(
+//         previousDraft.issueExplanation || ''
+//     );
+
+//     const [teacherId, setTeacherId] = useState(
+//         previousDraft.teacherId || ''
+//     );
+
+//     const [teachers, setTeachers] = useState([]);
+//     const [attachments, setAttachments] = useState(
+//         previousDraft.attachments || []
+//     );
+
+//     const [loadingTeachers, setLoadingTeachers] = useState(true);
+//     const [generating, setGenerating] = useState(false);
+
+//     const [error, setError] = useState('');
+//     const [generationError, setGenerationError] = useState('');
+//     const [attachmentError, setAttachmentError] = useState('');
+
+//     // AI-generated draft and review information.
+//     const [generatedDraft, setGeneratedDraft] = useState(null);
+
+//     useEffect(() => {
+//         let active = true;
+
+//         async function loadTeachers() {
+//             try {
+//                 const {
+//                     data: { session },
+//                     error: sessionError,
+//                 } = await supabase.auth.getSession();
+
+//                 if (sessionError || !session) {
+//                     if (active) navigate('/student', { replace: true });
+//                     return;
+//                 }
+
+//                 const { data, error: teacherError } = await supabase
+//                     .from('teachers')
+//                     .select('id, full_name')
+//                     .order('full_name');
+
+//                 if (teacherError) {
+//                     console.error('Teacher loading error:', teacherError);
+//                     return;
+//                 }
+
+//                 if (active) setTeachers(data || []);
+//             } catch (err) {
+//                 console.error('Loading error:', err);
+//             } finally {
+//                 if (active) setLoadingTeachers(false);
+//             }
+//         }
+
+//         loadTeachers();
+
+//         return () => {
+//             active = false;
+//         };
+//     }, [navigate]);
+
+//     function handleAttachmentChange(event) {
+//         const selectedFiles = Array.from(event.target.files || []);
+
+//         setAttachmentError('');
+
+//         const newAttachments = [...attachments];
+
+//         for (const file of selectedFiles) {
+//             if (newAttachments.length >= MAX_ATTACHMENTS) {
+//                 setAttachmentError(
+//                     `You can upload a maximum of ${MAX_ATTACHMENTS} files.`
+//                 );
+//                 break;
+//             }
+
+//             if (file.size > MAX_FILE_SIZE) {
+//                 setAttachmentError(
+//                     `${file.name} exceeds the 10 MB file size limit.`
+//                 );
+//                 continue;
+//             }
+
+//             const extension = fileExtension(file.name);
+
+//             if (!ALLOWED_EXTENSIONS.includes(extension)) {
+//                 setAttachmentError(
+//                     `${file.name} has an unsupported format.`
+//                 );
+//                 continue;
+//             }
+
+//             newAttachments.push({
+//                 id: createId(),
+//                 file,
+//             });
+//         }
+
+//         setAttachments(newAttachments);
+//         event.target.value = '';
+//     }
+
+//     function removeAttachment(id) {
+//         setAttachments(previous =>
+//             previous.filter(item => item.id !== id)
+//         );
+//     }
+
+//     async function generateDraft(event) {
+//         event.preventDefault();
+
+//         setError('');
+//         setGenerationError('');
+//         setGeneratedDraft(null);
+
+//         if (!applicationType) {
+//             setError('Please select an application type.');
+//             return;
+//         }
+
+//         if (issueExplanation.trim().length < 10) {
+//             setError(
+//                 'Please provide at least 10 characters explaining your issue.'
+//             );
+//             return;
+//         }
+
+//         if (issueExplanation.length > MAX_EXPLANATION_LENGTH) {
+//             setError('Your explanation exceeds the 1500 character limit.');
+//             return;
+//         }
+
+//         setGenerating(true);
+
+//         try {
+//             let {
+//                 data: { session },
+//                 error: sessionError,
+//             } = await supabase.auth.getSession();
+
+//             if (sessionError) throw sessionError;
+
+//             if (!session?.access_token) {
+//                 const {
+//                     data: refreshedData,
+//                     error: refreshError,
+//                 } = await supabase.auth.refreshSession();
+
+//                 if (refreshError || !refreshedData.session) {
+//                     throw new Error(
+//                         'Your session has expired. Please sign in again.'
+//                     );
+//                 }
+
+//                 session = refreshedData.session;
+//             }
+//             const authTest = await fetch(
+//                 `${import.meta.env.VITE_SUPABASE_URL}/auth/v1/user`,
+//                 {
+//                     headers: {
+//                         apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+//                         Authorization: `Bearer ${accessToken}`,
+//                     },
+//                 }
+//             );
+
+//             const authResult = await authTest.json();
+
+//             console.log('DIRECT SUPABASE AUTH TEST:', {
+//                 status: authTest.status,
+//                 success: authTest.ok,
+//                 userId: authResult.id,
+//                 error: authResult.msg || authResult.message,
+//             });
+
+//             const response = await fetch(
+//                 `${API_BASE_URL}/api/generate-application`,
+//                 {
+//                     method: 'POST',
+//                     headers: {
+//                         'Content-Type': 'application/json',
+//                         Authorization: `Bearer ${session.access_token}`,
+//                     },
+//                     body: JSON.stringify({
+//                         application_type: applicationType,
+//                         explanation: issueExplanation.trim(),
+//                     }),
+//                 }
+//             );
+
+//             const result = await response.json().catch(() => ({}));
+
+//             if (!response.ok) {
+//                 throw new Error(
+//                     result.error || 'Unable to generate your application.'
+//                 );
+//             }
+
+//             if (!result.subject || !result.description) {
+//                 throw new Error(
+//                     'The AI returned an incomplete application draft.'
+//                 );
+//             }
+
+//             setGeneratedDraft({
+//                 subject: result.subject,
+//                 description: result.description,
+//                 urgency: ['Low', 'Normal', 'High'].includes(result.urgency)
+//                     ? result.urgency
+//                     : 'Normal',
+//                 mistakes: Array.isArray(result.mistakes)
+//                     ? result.mistakes
+//                     : [],
+//                 suggestions: Array.isArray(result.suggestions)
+//                     ? result.suggestions
+//                     : [],
+//                 missing_information: Array.isArray(result.missing_information)
+//                     ? result.missing_information
+//                     : [],
+//             });
+
+//         } catch (err) {
+//             console.error('Application generation error:', err);
+
+//             setGenerationError(
+//                 err.message || 'Something went wrong. Please try again.'
+//             );
+//         } finally {
+//             setGenerating(false);
+//         }
+//     }
+
+//     function continueToPreview() {
+//         if (!generatedDraft) return;
+
+//         if (!generatedDraft.subject.trim()) {
+//             setGenerationError('Please enter an application subject.');
+//             return;
+//         }
+
+//         if (!generatedDraft.description.trim()) {
+//             setGenerationError('Please enter your application description.');
+//             return;
+//         }
+
+//         const selectedTeacher = teachers.find(
+//             teacher => teacher.id === teacherId
+//         );
+
+//         navigate('/application-preview', {
+//             state: {
+//                 applicationType,
+//                 issueExplanation,
+//                 subject: generatedDraft.subject.trim(),
+//                 description: generatedDraft.description.trim(),
+//                 urgency: generatedDraft.urgency,
+//                 teacherId: teacherId || null,
+//                 teacherName: selectedTeacher?.full_name || 'Not assigned',
+//                 attachments,
+//             },
+//         });
+//     }
+
+//     return (
+//         <div className="application-page">
+//             <div className="application-card">
+
+//                 <Link to="/sdashboard" className="application-back">
+//                     ← Back to Dashboard
+//                 </Link>
+
+//                 <div className="application-heading">
+//                     <span className="application-eyebrow">
+//                         STUDENT PORTAL
+//                     </span>
+
+//                     <h1>New Application</h1>
+
+//                     <p>
+//                         Explain your issue. Our AI assistant will check
+//                         your writing and prepare a formal application.
+//                     </p>
+//                 </div>
+
+//                 <form
+//                     className="application-form"
+//                     onSubmit={generateDraft}
+//                 >
+//                     <div className="application-field">
+//                         <label htmlFor="applicationType">
+//                             Application Type *
+//                         </label>
+
+//                         <select
+//                             id="applicationType"
+//                             value={applicationType}
+//                             onChange={e => {
+//                                 setApplicationType(e.target.value);
+//                                 setGeneratedDraft(null);
+//                             }}
+//                             required
+//                         >
+//                             <option value="">Select application type</option>
+//                             <option value="Leave Application">Leave Application</option>
+//                             <option value="Fee Concession">Fee Concession</option>
+//                             <option value="Course Withdrawal">Course Withdrawal</option>
+//                             <option value="Attendance Issue">Attendance Issue</option>
+//                             <option value="Academic Issue">Academic Issue</option>
+//                             <option value="Other">Other</option>
+//                         </select>
+//                     </div>
+
+//                     <div className="application-field">
+//                         <label htmlFor="teacher">
+//                             Assign to Teacher{' '}
+//                             <span className="optional-label">(Optional)</span>
+//                         </label>
+
+//                         <select
+//                             id="teacher"
+//                             value={teacherId}
+//                             onChange={e => setTeacherId(e.target.value)}
+//                             disabled={loadingTeachers}
+//                         >
+//                             <option value="">
+//                                 {loadingTeachers
+//                                     ? 'Loading teachers...'
+//                                     : 'No teacher selected'}
+//                             </option>
+
+//                             {teachers.map(teacher => (
+//                                 <option key={teacher.id} value={teacher.id}>
+//                                     {teacher.full_name}
+//                                 </option>
+//                             ))}
+//                         </select>
+
+//                         <small className="application-field-hint">
+//                             You can submit without selecting a teacher.
+//                         </small>
+//                     </div>
+
+//                     <div className="application-field">
+//                         <label htmlFor="explanation">
+//                             Explain Your Issue *
+//                         </label>
+
+//                         <textarea
+//                             id="explanation"
+//                             value={issueExplanation}
+//                             onChange={e => {
+//                                 setIssueExplanation(
+//                                     e.target.value.slice(
+//                                         0,
+//                                         MAX_EXPLANATION_LENGTH
+//                                     )
+//                                 );
+//                                 setGeneratedDraft(null);
+//                             }}
+//                             placeholder="Explain your situation in your own words. Include relevant dates and details if applicable..."
+//                             rows={7}
+//                             required
+//                         />
+
+//                         <div className="application-character-count">
+//                             {issueExplanation.length}/{MAX_EXPLANATION_LENGTH}
+//                             {' '}characters
+//                         </div>
+//                     </div>
+
+//                     <div className="application-field">
+//                         <label htmlFor="attachments">
+//                             Supporting Documents
+//                         </label>
+
+//                         <div className="application-upload-area">
+//                             <input
+//                                 id="attachments"
+//                                 type="file"
+//                                 multiple
+//                                 accept=".pdf,.jpg,.jpeg,.png,.docx"
+//                                 onChange={handleAttachmentChange}
+//                                 disabled={attachments.length >= MAX_ATTACHMENTS}
+//                             />
+
+//                             <p>Upload PDF, JPG, PNG, or DOCX files.</p>
+
+//                             <small>
+//                                 Maximum 5 files, 10 MB per file.
+//                             </small>
+//                         </div>
+
+//                         {attachmentError && (
+//                             <p className="application-error">
+//                                 {attachmentError}
+//                             </p>
+//                         )}
+
+//                         {attachments.length > 0 && (
+//                             <div className="application-attachment-list">
+//                                 {attachments.map(item => (
+//                                     <div
+//                                         className="application-file-info"
+//                                         key={item.id}
+//                                     >
+//                                         <span>
+//                                             {item.file.name}
+//                                             {' '}({formatFileSize(item.file.size)})
+//                                         </span>
+
+//                                         <button
+//                                             type="button"
+//                                             onClick={() => removeAttachment(item.id)}
+//                                         >
+//                                             Remove
+//                                         </button>
+//                                     </div>
+//                                 ))}
+//                             </div>
+//                         )}
+//                     </div>
+
+//                     <div className="application-ai-info">
+//                         <div className="application-ai-icon">AI</div>
+
+//                         <div>
+//                             <strong>AI Writing and Mistake Checker</strong>
+//                             <p>
+//                                 Qwen3:4B will check your grammar, identify
+//                                 missing information, generate a subject,
+//                                 write your application, and determine its
+//                                 urgency.
+//                             </p>
+//                         </div>
+//                     </div>
+
+//                     {error && (
+//                         <div className="application-error" role="alert">
+//                             {error}
+//                         </div>
+//                     )}
+
+//                     {generationError && (
+//                         <div className="application-error" role="alert">
+//                             {generationError}
+//                         </div>
+//                     )}
+
+//                     <button
+//                         type="submit"
+//                         className="application-generate"
+//                         disabled={generating}
+//                     >
+//                         {generating
+//                             ? 'Checking and Generating...'
+//                             : 'Check Mistakes & Generate Draft →'}
+//                     </button>
+//                 </form>
+
+//                 <button type="button" onClick={testAuthentication}>
+//                     Test Supabase Authentication
+//                 </button>
+
+//                 {/* AI REVIEW SECTION */}
+//                 {generatedDraft && (
+//                     <section className="ai-review-section">
+//                         <div className="ai-review-heading">
+//                             <span className="application-eyebrow">
+//                                 AI REVIEW COMPLETE
+//                             </span>
+//                             <h2>Review Your Application</h2>
+//                             <p>
+//                                 Read the feedback below, then review and
+//                                 edit the generated application.
+//                             </p>
+//                         </div>
+
+//                         <div className="ai-review-card">
+//                             <h3>Writing Mistakes</h3>
+
+//                             {generatedDraft.mistakes.length > 0 ? (
+//                                 <ul>
+//                                     {generatedDraft.mistakes.map((item, index) => (
+//                                         <li key={index}>{item}</li>
+//                                     ))}
+//                                 </ul>
+//                             ) : (
+//                                 <p>No major writing mistakes were identified.</p>
+//                             )}
+//                         </div>
+
+//                         <div className="ai-review-card">
+//                             <h3>Suggestions for Improvement</h3>
+
+//                             {generatedDraft.suggestions.length > 0 ? (
+//                                 <ul>
+//                                     {generatedDraft.suggestions.map((item, index) => (
+//                                         <li key={index}>{item}</li>
+//                                     ))}
+//                                 </ul>
+//                             ) : (
+//                                 <p>No additional suggestions.</p>
+//                             )}
+//                         </div>
+
+//                         <div className="ai-review-card">
+//                             <h3>Information You May Need to Add</h3>
+
+//                             {generatedDraft.missing_information.length > 0 ? (
+//                                 <ul>
+//                                     {generatedDraft.missing_information.map((item, index) => (
+//                                         <li key={index}>{item}</li>
+//                                     ))}
+//                                 </ul>
+//                             ) : (
+//                                 <p>No obvious missing information was identified.</p>
+//                             )}
+//                         </div>
+
+//                         <div className="ai-review-card ai-generated-draft">
+//                             <h3>Your Generated Application</h3>
+
+//                             <div className="application-field">
+//                                 <label htmlFor="generated-subject">
+//                                     Application Subject
+//                                 </label>
+
+//                                 <input
+//                                     id="generated-subject"
+//                                     type="text"
+//                                     maxLength={160}
+//                                     value={generatedDraft.subject}
+//                                     onChange={e =>
+//                                         setGeneratedDraft(previous => ({
+//                                             ...previous,
+//                                             subject: e.target.value,
+//                                         }))
+//                                     }
+//                                 />
+//                             </div>
+
+//                             <div className="application-field">
+//                                 <label htmlFor="generated-description">
+//                                     Application Description
+//                                 </label>
+
+//                                 <textarea
+//                                     id="generated-description"
+//                                     rows={10}
+//                                     maxLength={3000}
+//                                     value={generatedDraft.description}
+//                                     onChange={e =>
+//                                         setGeneratedDraft(previous => ({
+//                                             ...previous,
+//                                             description: e.target.value,
+//                                         }))
+//                                     }
+//                                 />
+//                             </div>
+
+//                             <div className="application-field">
+//                                 <label htmlFor="generated-urgency">
+//                                     AI-Determined Urgency
+//                                 </label>
+
+//                                 <select
+//                                     id="generated-urgency"
+//                                     value={generatedDraft.urgency}
+//                                     onChange={e =>
+//                                         setGeneratedDraft(previous => ({
+//                                             ...previous,
+//                                             urgency: e.target.value,
+//                                         }))
+//                                     }
+//                                 >
+//                                     <option value="Low">Low</option>
+//                                     <option value="Normal">Normal</option>
+//                                     <option value="High">High</option>
+//                                 </select>
+
+//                                 <small className="application-field-hint">
+//                                     AI suggests an urgency level. You can
+//                                     change it before continuing.
+//                                 </small>
+//                             </div>
+//                         </div>
+
+//                         <div className="ai-review-actions">
+//                             <button
+//                                 type="button"
+//                                 className="application-generate"
+//                                 onClick={continueToPreview}
+//                             >
+//                                 Continue to Final Preview →
+//                             </button>
+
+//                             <button
+//                                 type="button"
+//                                 className="ai-edit-again"
+//                                 onClick={() => {
+//                                     setGeneratedDraft(null);
+//                                     setGenerationError('');
+//                                 }}
+//                             >
+//                                 Edit Original Explanation
+//                             </button>
+//                         </div>
+//                     </section>
+//                 )}
+//             </div>
+//         </div>
+//     );
+// }
+
+// export default NewApplication;
+
+
+
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from './lib/supabaseClient.js';
-import './application.css';
+import './newApplication.css';
 
 const MAX_ATTACHMENTS = 5;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const MAX_EXPLANATION_LENGTH = 1500;
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
-const MIME_BY_EXTENSION = {
-    pdf: 'application/pdf',
-    jpg: 'image/jpeg',
-    jpeg: 'image/jpeg',
-    png: 'image/png',
-    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-};
+const API_BASE_URL = (
+    import.meta.env.VITE_API_BASE_URL || ''
+).replace(/\/+$/, '');
+
+const ALLOWED_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png', 'docx'];
 
 function createId() {
-    if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
-    const bytes = new Uint8Array(16);
-    globalThis.crypto.getRandomValues(bytes);
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    return [...bytes].map((byte, index) => `${[4, 6, 8, 10].includes(index) ? '-' : ''}${byte.toString(16).padStart(2, '0')}`).join('');
+    return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-function fileExtension(filename) {
-    return filename.split('.').pop()?.toLowerCase() || '';
+function fileExtension(fileName) {
+    return fileName.split('.').pop()?.toLowerCase() || '';
 }
 
-function sanitizeFilename(filename, extension) {
-    const withoutControls = [...filename.normalize('NFKC')]
-        .filter(character => {
-            const code = character.charCodeAt(0);
-            return code > 31 && code !== 127;
-        })
-        .join('');
-    const safeName = withoutControls
-        .replace(/[\\/]/g, '_')
-        .replace(/[^A-Za-z0-9._-]+/g, '_')
-        .replace(/_+/g, '_')
-        .replace(/^\.+/, '')
-        .slice(0, 160);
-    return safeName || `attachment.${extension}`;
+function formatFileSize(bytes) {
+    if (bytes < 1024 * 1024) {
+        return `${(bytes / 1024).toFixed(1)} KB`;
+    }
+
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function formatFileSize(size) {
-    return size < 1024 * 1024 ? `${(size / 1024).toFixed(0)} KB` : `${(size / (1024 * 1024)).toFixed(1)} MB`;
+function ensureApplicationParagraphs(text) {
+    const paragraphs = text.trim().split(/\n\s*\n/).map(part => part.trim()).filter(Boolean);
+    if (paragraphs.length >= 3) return paragraphs.join('\n\n');
+
+    const source = paragraphs.join(' ');
+    const sentences = source.split(/(?<=[.!?])\s+(?=[A-Z\[])/u).filter(Boolean);
+    if (sentences.length >= 3) {
+        const size = Math.ceil(sentences.length / 3);
+        return [
+            sentences.slice(0, size).join(' '),
+            sentences.slice(size, size * 2).join(' '),
+            sentences.slice(size * 2).join(' '),
+        ].filter(Boolean).join('\n\n');
+    }
+
+    const clauses = source.split(/(?<=[,;:])\s+/u).filter(Boolean);
+    if (clauses.length >= 2) {
+        const splitAt = Math.ceil(clauses.length / 2);
+        return `${clauses.slice(0, splitAt).join(' ')}\n\n${clauses.slice(splitAt).join(' ')}`;
+    }
+
+    const words = source.split(/\s+/);
+    if (words.length < 8) return source;
+    const firstBreak = Math.ceil(words.length / 3);
+    const secondBreak = Math.ceil((words.length * 2) / 3);
+    return [
+        words.slice(0, firstBreak).join(' '),
+        words.slice(firstBreak, secondBreak).join(' '),
+        words.slice(secondBreak).join(' '),
+    ].filter(Boolean).join('\n\n');
 }
 
 function NewApplication() {
     const navigate = useNavigate();
-    const [applicationType, setApplicationType] = useState('');
-    const [subject, setSubject] = useState('');
-    const [description, setDescription] = useState('');
-    const [issueExplanation, setIssueExplanation] = useState('');
-    const [urgency, setUrgency] = useState('Normal');
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState('');
-    const [success, setSuccess] = useState(false);
-    const [attachments, setAttachments] = useState([]);
-    const [attachmentError, setAttachmentError] = useState('');
-    const [applicationId, setApplicationId] = useState(null);
-    const [uploadProgress, setUploadProgress] = useState('');
+    const location = useLocation();
+    const generationInFlight = useRef(false);
+
+    const previousDraft = location.state || {};
+
+    const [applicationType, setApplicationType] = useState(
+        previousDraft.applicationType || ''
+    );
+
+    const [issueExplanation, setIssueExplanation] = useState(
+        previousDraft.issueExplanation || ''
+    );
+
+    const [teacherId, setTeacherId] = useState(
+        previousDraft.teacherId || ''
+    );
+
+    const [teachers, setTeachers] = useState([]);
+    const [studentProfile, setStudentProfile] = useState({ fullName: '', department: '', studentNumber: '', email: '' });
+    const [attachments, setAttachments] = useState(
+        previousDraft.attachments || []
+    );
+
+    const [loadingTeachers, setLoadingTeachers] = useState(true);
+    const [teacherLoadError, setTeacherLoadError] = useState('');
     const [generating, setGenerating] = useState(false);
+
+    const [error, setError] = useState('');
     const [generationError, setGenerationError] = useState('');
-    const [hasGeneratedDraft, setHasGeneratedDraft] = useState(false);
+    const [attachmentError, setAttachmentError] = useState('');
 
+    const [generatedDraft, setGeneratedDraft] = useState(null);
+    const [followUpQuestion, setFollowUpQuestion] = useState('');
+    const [followUpAnswer, setFollowUpAnswer] = useState('');
+    const [conversation, setConversation] = useState([]);
+
+    // Load teachers and verify student session.
     useEffect(() => {
-        if (!success) return undefined;
-        const timer = window.setTimeout(() => navigate('/sdashboard', { replace: true }), 1000);
-        return () => window.clearTimeout(timer);
-    }, [navigate, success]);
+        let active = true;
 
-    async function generateDraft() {
-        setGenerationError('');
-        const cleanType = applicationType.trim();
-        const cleanExplanation = issueExplanation.trim();
-        if (!cleanType) {
-            setGenerationError('Enter an application type before generating a draft.');
-            return;
+        async function loadTeachers() {
+            try {
+                const {
+                    data: { session },
+                    error: sessionError,
+                } = await supabase.auth.getSession();
+
+                if (sessionError || !session) {
+                    if (active) {
+                        navigate('/student', { replace: true });
+                    }
+                    return;
+                }
+
+                const { data: profile, error: profileError } = await supabase
+                    .from('students')
+                    .select('full_name, department, student_number')
+                    .eq('id', session.user.id)
+                    .maybeSingle();
+
+                if (profileError) throw profileError;
+                if (active) {
+                    setStudentProfile({
+                        fullName: profile?.full_name || '',
+                        department: profile?.department || '',
+                        studentNumber: profile?.student_number || '',
+                        email: session.user.email || '',
+                    });
+                }
+
+                const { data, error: teacherError } = await supabase
+                    .from('teachers')
+                    .select('id, full_name')
+                    .order('full_name');
+
+                if (teacherError) {
+                    console.error('Teacher loading error:', teacherError);
+                    if (active) setTeacherLoadError('Teachers could not be loaded. Please try again.');
+                    return;
+                }
+
+                if (active) {
+                    setTeachers((data || []).filter(teacher => teacher.id && teacher.full_name));
+                }
+            } catch (err) {
+                console.error('Loading error:', err);
+                if (active) setTeacherLoadError('Teachers could not be loaded. Please try again.');
+            } finally {
+                if (active) {
+                    setLoadingTeachers(false);
+                }
+            }
         }
-        if (cleanExplanation.length < 10 || cleanExplanation.length > MAX_EXPLANATION_LENGTH) {
-            setGenerationError(`Describe your issue in at least 10 characters and no more than ${MAX_EXPLANATION_LENGTH}.`);
-            return;
-        }
 
-        setGenerating(true);
-        try {
-            const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-            if (sessionError) throw sessionError;
-            const accessToken = sessionData.session?.access_token;
-            if (!accessToken) throw new Error('Your session has expired. Sign in again to generate a draft.');
+        loadTeachers();
 
-            const response = await fetch(`${API_BASE_URL}/api/generate-application`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${accessToken}`,
-                },
-                body: JSON.stringify({ application_type: cleanType, explanation: cleanExplanation }),
-            });
-            const result = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(result.error || 'Draft generation failed. Please try again.');
-            if (typeof result.subject !== 'string' || typeof result.description !== 'string') {
-                throw new Error('The AI returned an invalid draft. Please try again.');
+        return () => {
+            active = false;
+        };
+    }, [navigate]);
+
+    // File attachment handling.
+    function handleAttachmentChange(event) {
+        const selectedFiles = Array.from(event.target.files || []);
+
+        setAttachmentError('');
+
+        const newAttachments = [...attachments];
+
+        for (const file of selectedFiles) {
+            if (newAttachments.length >= MAX_ATTACHMENTS) {
+                setAttachmentError(
+                    `You can upload a maximum of ${MAX_ATTACHMENTS} files.`
+                );
+                break;
             }
 
-            setSubject(result.subject);
-            setDescription(result.description);
-            setHasGeneratedDraft(true);
-        } catch (generationFailure) {
-            setGenerationError(generationFailure.message || 'Draft generation failed. Please try again in a moment.');
+            if (file.size > MAX_FILE_SIZE) {
+                setAttachmentError(
+                    `${file.name} exceeds the 10 MB file size limit.`
+                );
+                continue;
+            }
+
+            const extension = fileExtension(file.name);
+
+            if (!ALLOWED_EXTENSIONS.includes(extension)) {
+                setAttachmentError(
+                    `${file.name} has an unsupported format.`
+                );
+                continue;
+            }
+
+            newAttachments.push({
+                id: createId(),
+                file,
+            });
+        }
+
+        setAttachments(newAttachments);
+        event.target.value = '';
+    }
+
+    function removeAttachment(id) {
+        setAttachments(previous =>
+            previous.filter(item => item.id !== id)
+        );
+    }
+
+    // Generate AI application.
+    async function generateDraft(event) {
+        event.preventDefault();
+
+        if (generationInFlight.current) return;
+
+        setError('');
+        setGenerationError('');
+        setGeneratedDraft(null);
+
+        if (!applicationType) {
+            setError('Please select an application type.');
+            return;
+        }
+
+        if (!followUpQuestion && issueExplanation.trim().length < 10) {
+            setError(
+                'Please provide at least 10 characters explaining your issue.'
+            );
+            return;
+        }
+
+        if (issueExplanation.length > MAX_EXPLANATION_LENGTH) {
+            setError('Your explanation exceeds the 1500 character limit.');
+            return;
+        }
+
+        if (followUpQuestion && !followUpAnswer.trim()) {
+            setGenerationError('Please answer the follow-up question to continue.');
+            return;
+        }
+
+        generationInFlight.current = true;
+        setGenerating(true);
+
+        try {
+            const requestConversation = followUpQuestion
+                ? [...conversation, { role: 'assistant', content: followUpQuestion }, { role: 'student', content: followUpAnswer.trim() }]
+                : [];
+            // STEP 1: Retrieve the current Supabase session.
+            let {
+                data: sessionData,
+                error: sessionError,
+            } = await supabase.auth.getSession();
+
+            if (sessionError) {
+                throw sessionError;
+            }
+
+            let session = sessionData.session;
+
+            // STEP 2: Refresh session if necessary.
+            if (!session?.access_token) {
+                const {
+                    data: refreshedData,
+                    error: refreshError,
+                } = await supabase.auth.refreshSession();
+
+                if (refreshError || !refreshedData.session) {
+                    throw new Error(
+                        'Your session has expired. Please sign in again.'
+                    );
+                }
+
+                session = refreshedData.session;
+            }
+
+            // STEP 3: Define access token.
+            const accessToken = session.access_token;
+
+            if (!accessToken) {
+                throw new Error('No access token was found. Please sign in again.');
+            }
+
+            // The backend validates the bearer token before generating a draft.
+            const response = await fetch(
+                `${API_BASE_URL}/api/generate-application`,
+                {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${accessToken}`,
+                    },
+                    body: JSON.stringify({
+                        application_type: applicationType,
+                        explanation: issueExplanation.trim(),
+                        conversation: requestConversation,
+                    }),
+                }
+            );
+
+            const result = await response.json().catch(() => ({}));
+
+            if (!response.ok) {
+                throw new Error(
+                    result.error ||
+                    `Application generation failed (${response.status}).`
+                );
+            }
+
+            setConversation(requestConversation);
+            setFollowUpAnswer('');
+            if (result.needs_more_information) {
+                setFollowUpQuestion(result.follow_up_question);
+                return;
+            }
+            setFollowUpQuestion('');
+
+            // STEP 6: Validate AI response.
+            if (
+                typeof result.subject !== 'string' ||
+                !result.subject.trim() ||
+                typeof result.description !== 'string' ||
+                !result.description.trim()
+            ) {
+                throw new Error(
+                    'The AI returned an incomplete application draft.'
+                );
+            }
+
+            // STEP 7: Save AI review and generated draft.
+            let draftDescription = ensureApplicationParagraphs(result.description);
+            const dateRelated = /leave|attendance|fee|withdraw|date/i.test(applicationType);
+            const hasDatePlaceholder = /\[(?:add|enter|insert)[^\]]*(?:date|time)[^\]]*\]/i.test(draftDescription);
+            const hasDateValue = /\b(?:\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?|\d{4}-\d{2}-\d{2}|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})\b/.test(issueExplanation);
+            if (dateRelated && !hasDatePlaceholder && !hasDateValue) {
+                draftDescription = `${draftDescription.trim()}\n\nRelevant date(s): [Add date(s)]`;
+            }
+
+            setGeneratedDraft({
+                subject: result.subject,
+                description: draftDescription,
+                urgency: ['Low', 'Normal', 'High'].includes(result.urgency)
+                    ? result.urgency
+                    : 'Normal',
+                mistakes: Array.isArray(result.mistakes)
+                    ? result.mistakes
+                    : [],
+                suggestions: Array.isArray(result.suggestions)
+                    ? result.suggestions
+                    : [],
+                missing_information: Array.isArray(
+                    result.missing_information
+                )
+                    ? result.missing_information
+                    : [],
+            });
+
+        } catch (err) {
+            console.error('Application generation error:', err);
+
+            setGenerationError(
+                err.message || 'Something went wrong. Please try again.'
+            );
         } finally {
+            generationInFlight.current = false;
             setGenerating(false);
         }
     }
 
-    function handleAttachmentSelection(event) {
-        const selected = Array.from(event.target.files ?? []);
-        const errors = [];
-        const accepted = [];
-        let remainingSlots = MAX_ATTACHMENTS - attachments.length;
+    // Continue to final preview.
+    function continueToPreview() {
+        if (!generatedDraft) return;
 
-        for (const file of selected) {
-            const extension = fileExtension(file.name);
-            const expectedMime = MIME_BY_EXTENSION[extension];
-            if (!expectedMime || (file.type && file.type !== expectedMime && file.type !== 'application/octet-stream')) {
-                errors.push(`${file.name}: unsupported format. Choose PDF, JPG, JPEG, PNG, or DOCX.`);
-            } else if (file.size > MAX_FILE_SIZE) {
-                errors.push(`${file.name}: exceeds the 10 MB per-file limit.`);
-            } else if (remainingSlots <= 0) {
-                errors.push(`${file.name}: an application can have no more than ${MAX_ATTACHMENTS} files.`);
-            } else {
-                accepted.push({ id: createId(), file, uploaded: false, error: '' });
-                remainingSlots -= 1;
-            }
-        }
-
-        if (accepted.length) setAttachments(current => [...current, ...accepted]);
-        setAttachmentError(errors.join(' '));
-        event.target.value = '';
-    }
-
-    function removeAttachment(fileId) {
-        if (applicationId || loading) return;
-        setAttachments(current => current.filter(item => item.id !== fileId));
-        setAttachmentError('');
-    }
-
-    async function uploadPendingAttachments(targetApplicationId) {
-        const pending = attachments.filter(item => !item.uploaded);
-        if (!pending.length) return [];
-        const failures = [];
-
-        for (let index = 0; index < pending.length; index += 1) {
-            const item = pending[index];
-            const extension = fileExtension(item.file.name);
-            const safeName = sanitizeFilename(item.file.name, extension);
-            const objectPath = `${targetApplicationId}/${item.id}/${safeName}`;
-            setUploadProgress(`Uploading ${index + 1} of ${pending.length}: ${item.file.name}`);
-            setAttachments(current => current.map(file => file.id === item.id ? { ...file, error: '' } : file));
-
-            try {
-                const { error: uploadError } = await supabase.storage
-                    .from('application-attachments')
-                    .upload(objectPath, item.file, {
-                        contentType: MIME_BY_EXTENSION[extension],
-                        upsert: false,
-                    });
-                if (uploadError) {
-                    // A transport failure may hide a successful Storage write.
-                    // Check the same stable path before allowing a retry.
-                    const { data: existingFiles, error: listError } = await supabase.storage
-                        .from('application-attachments')
-                        .list(`${targetApplicationId}/${item.id}`, { search: safeName });
-                    if (listError || !existingFiles?.some(existingFile => existingFile.name === safeName)) {
-                        throw uploadError;
-                    }
-                }
-                setAttachments(current => current.map(file => file.id === item.id ? { ...file, uploaded: true, error: '' } : file));
-            } catch (uploadError) {
-                const message = uploadError.message || 'Upload failed.';
-                failures.push({ name: item.file.name, message });
-                setAttachments(current => current.map(file => file.id === item.id ? { ...file, error: message } : file));
-            }
-        }
-
-        setUploadProgress('');
-        return failures;
-    }
-
-    async function handleSubmit(event) {
-        event.preventDefault();
-        setError('');
-
-        const cleanType = applicationType.trim();
-        const cleanSubject = subject.trim();
-        const cleanDescription = description.trim();
-
-        if (!applicationId && (!cleanType || !cleanSubject || !cleanDescription)) {
-            setError('Complete all required fields before submitting.');
-            return;
-        }
-        if (!applicationId && cleanDescription.length < 10) {
-            setError('Please add a little more detail to your description.');
-            return;
-        }
-        if (!applicationId && attachments.length > MAX_ATTACHMENTS) {
-            setAttachmentError(`An application can have no more than ${MAX_ATTACHMENTS} files.`);
+        if (!generatedDraft.subject.trim()) {
+            setGenerationError('Please enter an application subject.');
             return;
         }
 
-        setLoading(true);
-        try {
-            let targetApplicationId = applicationId;
-            if (!targetApplicationId) {
-                const { data, error: authError } = await supabase.auth.getUser();
-                if (authError || !data.user) {
-                    navigate('/student', { replace: true });
-                    return;
-                }
-
-                const { data: application, error: insertError } = await supabase
-                    .from('applications')
-                    .insert({
-                        student_id: data.user.id,
-                        application_type: cleanType,
-                        subject: cleanSubject,
-                        description: cleanDescription,
-                        urgency,
-                    })
-                    .select('id')
-                    .single();
-
-                if (insertError) throw insertError;
-                if (!application?.id) throw new Error('The application was created but its ID could not be confirmed. Contact support before submitting again.');
-                targetApplicationId = application.id;
-                setApplicationId(targetApplicationId);
-            }
-
-            const failedUploads = await uploadPendingAttachments(targetApplicationId);
-            if (failedUploads.length) {
-                const failedNames = failedUploads.map(file => file.name).join(', ');
-                setError(`Your application was created, but these documents did not upload: ${failedNames}. Retry to upload only the failed documents; another application will not be created.`);
-                return;
-            }
-            setSuccess(true);
-        } catch (submitError) {
-            setError(submitError.message || 'Your application could not be submitted. Please try again.');
-        } finally {
-            setLoading(false);
+        if (!generatedDraft.description.trim()) {
+            setGenerationError('Please enter your application description.');
+            return;
         }
+
+        const selectedTeacher = teachers.find(
+            teacher => teacher.id === teacherId
+        );
+
+        navigate('/application-preview', {
+            state: {
+                applicationType,
+                issueExplanation,
+                subject: generatedDraft.subject.trim(),
+                description: generatedDraft.description.trim(),
+                urgency: generatedDraft.urgency,
+                teacherId: teacherId || null,
+                teacherName: selectedTeacher?.full_name || 'Not assigned',
+                studentName: studentProfile.fullName,
+                department: studentProfile.department,
+                studentNumber: studentProfile.studentNumber,
+                studentEmail: studentProfile.email,
+                attachments,
+            },
+        });
     }
 
     return (
-        <main className="application-page">
-            <section className="application-card" aria-labelledby="application-title">
-                <Link className="application-back" to="/sdashboard">← Back to dashboard</Link>
-                <p className="application-eyebrow">STUDENT PORTAL</p>
-                <h1 id="application-title">New application</h1>
-                <p className="application-intro">Tell us what you need. You can track your request from your dashboard.</p>
+        <div className="application-page">
+            <div className="application-card">
 
-                {success ? (
-                    <div className="application-success" role="status">
-                        <span className="application-success-icon" aria-hidden="true">✓</span>
-                        <div>
-                            <strong>Application submitted</strong>
-                            <p>Taking you back to your dashboard…</p>
-                        </div>
-                    </div>
-                ) : (
-                    <form className="application-form" onSubmit={handleSubmit}>
-                        <label htmlFor="application-type">Application type</label>
-                        <input
-                            id="application-type"
-                            name="application_type"
-                            value={applicationType}
-                            onChange={event => setApplicationType(event.target.value)}
-                            placeholder="For example, transcript request"
-                            maxLength={100}
-                            required
-                            disabled={Boolean(applicationId) || loading || generating}
-                        />
+                <Link to="/sdashboard" className="application-back">
+                    ← Back to Dashboard
+                </Link>
 
-                        <label htmlFor="application-issue-explanation">Briefly explain your issue</label>
-                        <textarea
-                            id="application-issue-explanation"
-                            name="issue_explanation"
-                            value={issueExplanation}
-                            onChange={event => setIssueExplanation(event.target.value)}
-                            placeholder="Share the facts you want included in your application"
-                            rows={3}
-                            maxLength={MAX_EXPLANATION_LENGTH}
-                            disabled={Boolean(applicationId) || loading || generating}
-                            aria-describedby="application-issue-hint application-issue-count"
-                        />
-                        <span id="application-issue-hint" className="application-field-hint">The draft will use only the details you provide here.</span>
-                        <span id="application-issue-count" className="application-character-count">{issueExplanation.length}/{MAX_EXPLANATION_LENGTH}</span>
-                        <button
-                            className="application-generate"
-                            type="button"
-                            onClick={generateDraft}
-                            disabled={Boolean(applicationId) || loading || generating}
-                        >
-                            {generating ? 'Generating draft…' : hasGeneratedDraft ? 'Regenerate' : 'Generate with AI'}
-                        </button>
-                        {generationError && <p className="application-error" role="alert">{generationError}</p>}
+                <div className="application-heading">
+                    <span className="application-eyebrow">
+                        STUDENT PORTAL
+                    </span>
 
-                        <label htmlFor="application-subject">Subject</label>
-                        <input
-                            id="application-subject"
-                            name="subject"
-                            value={subject}
-                            onChange={event => setSubject(event.target.value)}
-                            placeholder="Add a short subject"
-                            maxLength={160}
-                            required
-                            disabled={Boolean(applicationId) || loading || generating}
-                        />
+                    <h1>New Application</h1>
 
-                        <label htmlFor="application-description">Description</label>
-                        <textarea
-                            id="application-description"
-                            name="description"
-                            value={description}
-                            onChange={event => setDescription(event.target.value)}
-                            placeholder="Include the details needed to review your request"
-                            rows={5}
-                            maxLength={3000}
-                            required
-                            disabled={Boolean(applicationId) || loading || generating}
-                        />
-                        <span className="application-character-count">{description.length}/3000</span>
+                    <p>
+                        Explain your issue. Our AI assistant will check
+                        your writing and prepare a formal application.
+                    </p>
+                </div>
 
-                        <label htmlFor="application-urgency">Urgency</label>
+                <form
+                    className="application-form"
+                    onSubmit={generateDraft}
+                >
+                    <div className="application-field">
+                        <label htmlFor="applicationType">
+                            Application Type *
+                        </label>
+
                         <select
-                            id="application-urgency"
-                            name="urgency"
-                            value={urgency}
-                            onChange={event => setUrgency(event.target.value)}
+                            id="applicationType"
+                            value={applicationType}
+                            onChange={e => {
+                                setApplicationType(e.target.value);
+                                setGeneratedDraft(null);
+                            }}
                             required
-                            disabled={Boolean(applicationId) || loading}
                         >
-                            <option value="Low">Low</option>
-                            <option value="Normal">Normal</option>
-                            <option value="High">High</option>
+                            <option value="">Select application type</option>
+                            <option value="Leave Application">Leave Application</option>
+                            <option value="Fee Concession">Fee Concession</option>
+                            <option value="Course Withdrawal">Course Withdrawal</option>
+                            <option value="Attendance Issue">Attendance Issue</option>
+                            <option value="Academic Issue">Academic Issue</option>
+                            <option value="Other">Other</option>
+                        </select>
+                    </div>
+
+                    <div className="application-field">
+                        <label htmlFor="teacher">
+                            Assign to Teacher{' '}
+                            <span className="optional-label">(Optional)</span>
+                        </label>
+
+                        <select
+                            id="teacher"
+                            value={teacherId}
+                            onChange={e => setTeacherId(e.target.value)}
+                            disabled={loadingTeachers}
+                        >
+                            <option value="">
+                                {loadingTeachers
+                                    ? 'Loading teachers...'
+                                    : teacherLoadError
+                                        ? 'Teacher list unavailable'
+                                        : teachers.length
+                                            ? 'No teacher selected'
+                                            : 'No teachers found'}
+                            </option>
+
+                            {teachers.map(teacher => (
+                                <option key={teacher.id} value={teacher.id}>
+                                    {teacher.full_name}
+                                </option>
+                            ))}
                         </select>
 
-                        <fieldset className="application-attachments" disabled={Boolean(applicationId) || loading}>
-                            <legend>Supporting documents</legend>
-                            <p>Attach up to {MAX_ATTACHMENTS} files. PDF, JPG, JPEG, PNG, and DOCX are supported (maximum 10 MB each).</p>
-                            <label htmlFor="application-attachments-input">Choose documents</label>
+                        {teacherLoadError && (
+                            <small className="application-field-hint" role="alert">
+                                {teacherLoadError}
+                            </small>
+                        )}
+
+                        <small className="application-field-hint">
+                            You can submit without selecting a teacher.
+                        </small>
+                    </div>
+
+                    <div className="application-field">
+                        <label htmlFor="explanation">
+                            Explain Your Issue *
+                        </label>
+
+                        <textarea
+                            id="explanation"
+                            value={issueExplanation}
+                            onChange={e => {
+                                setIssueExplanation(
+                                    e.target.value.slice(
+                                        0,
+                                        MAX_EXPLANATION_LENGTH
+                                    )
+                                );
+                                setGeneratedDraft(null);
+                            }}
+                            placeholder="Explain your situation in your own words. Include relevant dates and details if applicable..."
+                            rows={7}
+                            required
+                        />
+
+                        <div className="application-character-count">
+                            {issueExplanation.length}/{MAX_EXPLANATION_LENGTH}
+                            {' '}characters
+                        </div>
+                    </div>
+
+                    <div className="application-field">
+                        <label htmlFor="attachments">
+                            Supporting Documents
+                        </label>
+
+                        <div className="application-upload-area">
                             <input
-                                id="application-attachments-input"
+                                id="attachments"
                                 type="file"
                                 multiple
-                                accept=".pdf,.jpg,.jpeg,.png,.docx,application/pdf,image/jpeg,image/png,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                                onChange={handleAttachmentSelection}
+                                accept=".pdf,.jpg,.jpeg,.png,.docx"
+                                onChange={handleAttachmentChange}
+                                disabled={attachments.length >= MAX_ATTACHMENTS}
                             />
-                            {attachments.length > 0 && <ul className="application-attachment-list">
-                                {attachments.map(item => <li key={item.id}>
-                                    <span><strong>{item.file.name}</strong><small>{formatFileSize(item.file.size)}{item.uploaded ? ' · Uploaded' : item.error ? ` · Failed: ${item.error}` : ''}</small></span>
-                                    <button type="button" onClick={() => removeAttachment(item.id)} disabled={Boolean(applicationId) || loading} aria-label={`Remove ${item.file.name}`}>Remove</button>
-                                </li>)}
-                            </ul>}
-                            {attachmentError && <p className="application-error" role="alert">{attachmentError}</p>}
-                        </fieldset>
 
-                        {uploadProgress && <p className="application-upload-progress" role="status">{uploadProgress}</p>}
+                            <p>Upload PDF, JPG, PNG, or DOCX files.</p>
 
-                        {error && <p className="application-error" role="alert">{error}</p>}
+                            <small>
+                                Maximum 5 files, 10 MB per file.
+                            </small>
+                        </div>
 
-                        <button className="application-submit" type="submit" disabled={loading}>
-                            {loading ? (applicationId ? 'Uploading documents…' : 'Submitting…') : applicationId ? 'Retry failed uploads' : 'Submit application'}
-                        </button>
-                    </form>
+                        {attachmentError && (
+                            <p className="application-error">
+                                {attachmentError}
+                            </p>
+                        )}
+
+                        {attachments.length > 0 && (
+                            <div className="application-attachment-list">
+                                {attachments.map(item => (
+                                    <div
+                                        className="application-file-info"
+                                        key={item.id}
+                                    >
+                                        <span>
+                                            {item.file.name}
+                                            {' '}({formatFileSize(item.file.size)})
+                                        </span>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => removeAttachment(item.id)}
+                                        >
+                                            Remove
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="application-ai-info">
+                        <div className="application-ai-icon">AI</div>
+
+                        <div>
+                            <strong>AI Writing and Mistake Checker</strong>
+                            <p>
+                                Qwen3:4B will check your grammar, identify
+                                missing information, generate a subject,
+                                write your application, and determine its
+                                urgency.
+                            </p>
+                        </div>
+                    </div>
+
+                    {error && (
+                        <div className="application-error" role="alert">
+                            {error}
+                        </div>
+                    )}
+
+                    {generationError && (
+                        <div className="application-error" role="alert">
+                            {generationError}
+                        </div>
+                    )}
+
+                    {followUpQuestion && (
+                        <div className="application-follow-up" role="group" aria-label="AI follow-up question">
+                            <strong>One more detail</strong>
+                            <p>{followUpQuestion}</p>
+                            <textarea
+                                value={followUpAnswer}
+                                onChange={event => setFollowUpAnswer(event.target.value.slice(0, MAX_EXPLANATION_LENGTH))}
+                                rows={3}
+                                maxLength={MAX_EXPLANATION_LENGTH}
+                                placeholder="Type your answer here..."
+                            />
+                        </div>
+                    )}
+
+                    <button
+                        type="submit"
+                        className="application-generate"
+                        disabled={generating}
+                    >
+                        {generating
+                            ? 'Checking and Generating...'
+                            : followUpQuestion
+                                ? 'Answer & Continue →'
+                                : 'Check Mistakes & Generate Draft →'}
+                    </button>
+                </form>
+
+                {/* AI REVIEW SECTION */}
+                {generatedDraft && (
+                    <section className="ai-review-section">
+                        <div className="ai-review-heading">
+                            <span className="application-eyebrow">
+                                AI REVIEW COMPLETE
+                            </span>
+
+                            <h2>Review Your Application</h2>
+
+                            <p>
+                                Read the feedback below, then review and
+                                edit the generated application.
+                            </p>
+                        </div>
+
+                        <div className="ai-review-card">
+                            <h3>Writing Mistakes</h3>
+
+                            {generatedDraft.mistakes.length > 0 ? (
+                                <ul>
+                                    {generatedDraft.mistakes.map((item, index) => (
+                                        <li key={index}>{item}</li>
+                                    ))}
+                                </ul>
+                            ) : (
+                                <p>No major writing mistakes were identified.</p>
+                            )}
+                        </div>
+
+                        <div className="ai-review-card">
+                            <h3>Suggestions for Improvement</h3>
+
+                            {generatedDraft.suggestions.length > 0 ? (
+                                <ul>
+                                    {generatedDraft.suggestions.map((item, index) => (
+                                        <li key={index}>{item}</li>
+                                    ))}
+                                </ul>
+                            ) : (
+                                <p>No additional suggestions.</p>
+                            )}
+                        </div>
+
+                        <div className="ai-review-card">
+                            <h3>Information You May Need to Add</h3>
+
+                            {generatedDraft.missing_information.length > 0 ? (
+                                <ul>
+                                    {generatedDraft.missing_information.map((item, index) => (
+                                        <li key={index}>{item}</li>
+                                    ))}
+                                </ul>
+                            ) : (
+                                <p>No obvious missing information was identified.</p>
+                            )}
+                        </div>
+
+                        <div className="ai-review-card ai-generated-draft">
+                            <h3>Your Generated Application</h3>
+
+                            <div className="application-field">
+                                <label htmlFor="generated-subject">
+                                    Application Subject
+                                </label>
+
+                                <input
+                                    id="generated-subject"
+                                    type="text"
+                                    maxLength={160}
+                                    value={generatedDraft.subject}
+                                    onChange={e =>
+                                        setGeneratedDraft(previous => ({
+                                            ...previous,
+                                            subject: e.target.value,
+                                        }))
+                                    }
+                                />
+                            </div>
+
+                            <div className="application-field">
+                                <label htmlFor="generated-description">
+                                    Application Description
+                                </label>
+
+                                <textarea
+                                    id="generated-description"
+                                    rows={10}
+                                    maxLength={3000}
+                                    value={generatedDraft.description}
+                                    onChange={e =>
+                                        setGeneratedDraft(previous => ({
+                                            ...previous,
+                                            description: e.target.value,
+                                        }))
+                                    }
+                                />
+                            </div>
+
+                            <div className="application-field">
+                                <label htmlFor="generated-urgency">
+                                    AI-Determined Urgency
+                                </label>
+
+                                <select
+                                    id="generated-urgency"
+                                    value={generatedDraft.urgency}
+                                    onChange={e =>
+                                        setGeneratedDraft(previous => ({
+                                            ...previous,
+                                            urgency: e.target.value,
+                                        }))
+                                    }
+                                >
+                                    <option value="Low">Low</option>
+                                    <option value="Normal">Normal</option>
+                                    <option value="High">High</option>
+                                </select>
+
+                                <small className="application-field-hint">
+                                    AI suggests an urgency level. You can
+                                    change it before continuing.
+                                </small>
+                            </div>
+                        </div>
+
+                        <div className="ai-review-actions">
+                            <button
+                                type="button"
+                                className="application-generate"
+                                onClick={continueToPreview}
+                            >
+                                Continue to Final Preview →
+                            </button>
+
+                            <button
+                                type="button"
+                                className="ai-edit-again"
+                                onClick={() => {
+                                    setGeneratedDraft(null);
+                                    setGenerationError('');
+                                }}
+                            >
+                                Edit Original Explanation
+                            </button>
+                        </div>
+                    </section>
                 )}
-            </section>
-        </main>
+            </div>
+        </div>
     );
 }
 

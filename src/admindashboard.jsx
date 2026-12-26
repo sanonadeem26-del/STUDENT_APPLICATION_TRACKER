@@ -1,508 +1,1112 @@
-import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from './lib/supabaseClient.js';
-import './admin.css';
+import { readApplicationAnalysisCache } from './lib/applicationAnalysisCache.js';
 import uetLogo from './assets/logo.png';
+import './admindashboard.css';
 
-function formatDate(value) {
-    if (!value) return '—';
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('en-GB', {
-        day: '2-digit', month: 'short', year: 'numeric',
-    });
-}
-
-function dateInputValue(value) {
-    if (!value) return '';
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return '';
-    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-}
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
 function AdminDashboard() {
     const navigate = useNavigate();
+    const location = useLocation();
+
+    const [admin, setAdmin] = useState(null);
     const [applications, setApplications] = useState([]);
-    const [filters, setFilters] = useState({ search: '', status: '', type: '', urgency: '', teacher: '', fromDate: '', toDate: '' });
     const [teachers, setTeachers] = useState([]);
-    const [assignmentValues, setAssignmentValues] = useState({});
     const [loading, setLoading] = useState(true);
-    const [loadError, setLoadError] = useState('');
-    const [actionError, setActionError] = useState('');
-    const [notice, setNotice] = useState('');
-    const [assigningId, setAssigningId] = useState(null);
-    const [teacherForm, setTeacherForm] = useState({
-        full_name: '',
-        teacher_number: '',
-        department: '',
-        email: '',
-        temporary_password: '',
-    });
-    const [creatingTeacher, setCreatingTeacher] = useState(false);
-    const [teacherFormError, setTeacherFormError] = useState('');
-    const [teacherFormNotice, setTeacherFormNotice] = useState('');
+    const [error, setError] = useState('');
+    const [selectedApplication, setSelectedApplication] = useState(null);
+    const [selectedTeacher, setSelectedTeacher] = useState('');
+    const [search, setSearch] = useState('');
+    const [filter, setFilter] = useState('all');
+    const [actionLoading, setActionLoading] = useState(false);
+    const [reviewAnalysis, setReviewAnalysis] = useState(null);
+    const [reviewAnalysisWarnings, setReviewAnalysisWarnings] = useState([]);
+    const [reviewAnalysisLoading, setReviewAnalysisLoading] = useState(false);
+    const [reviewAnalysisError, setReviewAnalysisError] = useState('');
+    const [editingAdminName, setEditingAdminName] = useState(false);
+    const [adminNameDraft, setAdminNameDraft] = useState('');
+    const [adminNameSaving, setAdminNameSaving] = useState(false);
+    const [adminNameMessage, setAdminNameMessage] = useState('');
+    const analysisRequestInFlight = useRef(false);
 
-    const fetchDashboard = useCallback(async () => {
-        const [applicationsResult, teachersResult] = await Promise.all([
-            supabase
-                .from('applications')
-                .select('id, student_id, teacher_id, application_type, subject, description, urgency, status, created_at, updated_at, students(full_name, student_number, department, semester), teachers(full_name, teacher_number)')
-                .order('created_at', { ascending: false }),
-            supabase
-                .from('teachers')
-                .select('id, teacher_number, full_name, department')
-                .order('full_name', { ascending: true }),
-        ]);
+    async function saveAdminName(event) {
+        event.preventDefault();
+        if (!admin || adminNameSaving) return;
 
-        if (applicationsResult.error) throw applicationsResult.error;
-        if (teachersResult.error) throw teachersResult.error;
-        const rows = applicationsResult.data ?? [];
-        return {
-            applications: rows,
-            teachers: teachersResult.data ?? [],
-            assignmentValues: Object.fromEntries(rows.map(application => [application.id, application.teacher_id ?? ''])),
-        };
-    }, []);
+        const fullName = adminNameDraft.trim();
+        if (!fullName) {
+            setAdminNameMessage('Enter a name before saving.');
+            return;
+        }
+
+        setAdminNameSaving(true);
+        setAdminNameMessage('');
+        try {
+            const { data, error: updateError } = await supabase
+                .from('admins')
+                .update({ full_name: fullName })
+                .eq('id', admin.id)
+                .select('full_name')
+                .maybeSingle();
+
+            if (updateError) throw updateError;
+            if (!data) {
+                throw new Error('Supabase did not allow this profile name to be updated.');
+            }
+
+            setAdmin(current => ({ ...current, full_name: data.full_name }));
+            setAdminNameDraft(data.full_name);
+            setEditingAdminName(false);
+            setAdminNameMessage('Name updated.');
+        } catch (updateError) {
+            setAdminNameMessage(updateError.message || 'Could not update your name.');
+        } finally {
+            setAdminNameSaving(false);
+        }
+    }
+
+    async function analyzeSelectedApplication(application) {
+        if (!application?.id || analysisRequestInFlight.current) return;
+
+        analysisRequestInFlight.current = true;
+        setReviewAnalysisLoading(true);
+        setReviewAnalysisError('');
+
+        try {
+            const { data: { session } } = await supabase.auth.getSession();
+
+            if (!session?.access_token) {
+                throw new Error('Please sign in again.');
+            }
+
+            const response = await fetch(
+                `${API_BASE_URL}/api/analyze-application`,
+                {
+                    method: 'POST',
+                    headers: {
+                        Authorization: `Bearer ${session.access_token}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        application_id: application.id
+                    })
+                }
+            );
+
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(result.error || 'Analysis request failed.');
+            }
+            if (!result.analysis || typeof result.analysis !== 'object') {
+                throw new Error('The analysis response was incomplete. Please retry.');
+            }
+
+            setReviewAnalysis(result.analysis);
+            setReviewAnalysisWarnings(result.document_warnings || []);
+
+        } catch (err) {
+            setReviewAnalysisError(err.message || 'Could not analyze this application. Please retry.');
+        } finally {
+            analysisRequestInFlight.current = false;
+            setReviewAnalysisLoading(false);
+        }
+    }
+
+    function renderAnalysisList(items) {
+        const entries = Array.isArray(items) ? items.filter(item => typeof item === 'string' && item.trim()) : [];
+        return entries.length
+            ? <ul>{entries.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul>
+            : <p>None identified.</p>;
+    }
 
     const loadDashboard = useCallback(async () => {
         setLoading(true);
-        setLoadError('');
-        try {
-            const result = await fetchDashboard();
-            setApplications(result.applications);
-            setTeachers(result.teachers);
-            setAssignmentValues(result.assignmentValues);
-            return true;
-        } catch (error) {
-            setLoadError(error.message || 'Could not load admin data.');
-            return false;
-        } finally {
-            setLoading(false);
-        }
-    }, [fetchDashboard]);
-
-    useEffect(() => {
-        let active = true;
-        fetchDashboard().then(result => {
-            if (!active) return;
-            setApplications(result.applications);
-            setTeachers(result.teachers);
-            setAssignmentValues(result.assignmentValues);
-        }).catch(error => {
-            if (active) setLoadError(error.message || 'Could not load admin data.');
-        }).finally(() => {
-            if (active) setLoading(false);
-        });
-        return () => { active = false; };
-    }, [fetchDashboard]);
-
-    async function handleAssignment(application) {
-        const teacherId = assignmentValues[application.id];
-        if (!teacherId || teacherId === application.teacher_id) return;
-
-        setAssigningId(application.id);
-        setActionError('');
-        setNotice('');
+        setError('');
 
         try {
-            // This update intentionally sends only teacher_id. Status and all
-            // other application fields remain controlled by database policy.
-            const { data, error } = await supabase
-                .from('applications')
-                .update({ teacher_id: teacherId })
-                .eq('id', application.id)
-                .select('id')
-                .maybeSingle();
+            const {
+                data: authData,
+                error: authError
+            } = await supabase.auth.getUser();
 
-            if (error) throw error;
-            if (!data) throw new Error('The assignment was not saved. Refresh the application list and try again.');
-            setNotice('Teacher assignment saved.');
-            await loadDashboard();
-        } catch (error) {
-            setActionError(error.message || 'Could not save this teacher assignment.');
-        } finally {
-            setAssigningId(null);
-        }
-    }
+            if (authError) throw authError;
 
-    function updateTeacherForm(event) {
-        const { name, value } = event.target;
-        setTeacherForm(current => ({ ...current, [name]: value }));
-    }
+            if (!authData.user) {
+                navigate('/admin', { replace: true });
+                return;
+            }
 
-    async function handleCreateTeacher(event) {
-        event.preventDefault();
-        setCreatingTeacher(true);
-        setTeacherFormError('');
-        setTeacherFormNotice('');
+            // Verify department admin
+            const [adminResult, departmentAdminResult] = await Promise.all([
+                supabase
+                    .from('admins')
+                    .select('id, full_name, email')
+                    .eq('id', authData.user.id)
+                    .maybeSingle(),
+                supabase
+                    .from('department_admins')
+                    .select('department')
+                    .eq('id', authData.user.id)
+                    .maybeSingle(),
+            ]);
 
-        try {
-            const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-            if (sessionError) throw sessionError;
-            if (!sessionData.session?.access_token) {
+            if (adminResult.error) throw adminResult.error;
+            if (departmentAdminResult.error) throw departmentAdminResult.error;
+
+            if (!adminResult.data || !departmentAdminResult.data) {
                 await supabase.auth.signOut({ scope: 'local' });
                 navigate('/admin', { replace: true });
                 return;
             }
 
-            const response = await fetch('http://localhost:5000/api/admin/teachers', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${sessionData.session.access_token}`,
-                },
-                body: JSON.stringify({
-                    full_name: teacherForm.full_name.trim(),
-                    teacher_number: teacherForm.teacher_number.trim(),
-                    department: teacherForm.department.trim(),
-                    email: teacherForm.email.trim(),
-                    temporary_password: teacherForm.temporary_password,
-                }),
+            const adminData = {
+                ...adminResult.data,
+                department: departmentAdminResult.data.department,
+            };
+
+            setAdmin(adminData);
+
+            // Fetch department students
+            const {
+                data: studentData,
+                error: studentError
+            } = await supabase
+                .from('students')
+                .select('id, student_number, full_name, email, department')
+                .ilike('department', adminData.department.trim());
+
+            if (studentError) throw studentError;
+
+            const students = studentData || [];
+            const studentIds = students.map(student => student.id);
+
+            // Fetch department teachers FIRST
+            const {
+                data: teacherData,
+                error: teacherError
+            } = await supabase
+                .from('teachers')
+                .select('id, full_name, email, department')
+                .ilike('department', adminData.department.trim())
+                .order('full_name');
+
+            if (teacherError) throw teacherError;
+
+            const teacherList = teacherData || [];
+            setTeachers(teacherList);
+
+            // Create a teacher lookup using normalized IDs
+            const teacherMap = {};
+
+            teacherList.forEach(teacher => {
+                teacherMap[String(teacher.id).trim().toLowerCase()] = teacher;
             });
 
-            const result = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(result.error || 'The backend could not create this teacher account.');
+            // Fetch applications
+            let applicationData = [];
 
-            setTeacherForm({ full_name: '', teacher_number: '', department: '', email: '', temporary_password: '' });
-            const refreshed = await loadDashboard();
-            setTeacherFormNotice(refreshed
-                ? 'Teacher account created and added to the teacher list. Share the temporary password with the teacher securely.'
-                : 'Teacher account was created, but the teacher list could not refresh. Use Refresh to try again.');
-        } catch (error) {
-            setTeacherFormError(error.message || 'Could not create teacher account. Check the backend connection and try again.');
+            if (studentIds.length > 0) {
+                const {
+                    data,
+                    error: applicationError
+                } = await supabase
+                    .from('applications')
+                    .select('*')
+                    .in('student_id', studentIds)
+                    .order('created_at', { ascending: false });
+
+                if (applicationError) throw applicationError;
+
+                applicationData = data || [];
+            }
+
+            // Create student lookup
+            const studentMap = {};
+
+            students.forEach(student => {
+                studentMap[String(student.id)] = student;
+            });
+
+            // Attach student AND teacher information to every application
+            const completeApplications = applicationData.map(app => {
+                const assignedId = app.assigned_to
+                    ? String(app.assigned_to).trim().toLowerCase()
+                    : '';
+
+                const assignedTeacher = assignedId
+                    ? teacherMap[assignedId] || null
+                    : null;
+
+                return {
+                    ...app,
+                    student: studentMap[String(app.student_id)] || null,
+                    assigned_teacher: assignedTeacher,
+                    assignment_status: app.assigned_to
+                        ? assignedTeacher
+                            ? 'Assigned'
+                            : 'Assigned (Teacher details unavailable)'
+                        : 'Not Assigned'
+                };
+            });
+
+            console.log(
+                'APPLICATION ASSIGNMENT DETAILS:',
+                completeApplications.map(app => ({
+                    subject: app.subject,
+                    assigned_to: app.assigned_to,
+                    assignment_status: app.assignment_status,
+                    assigned_teacher: app.assigned_teacher?.full_name
+                }))
+            );
+
+            setApplications(completeApplications);
+
+        } catch (err) {
+            console.error('Admin dashboard error:', err);
+            setError(err.message || 'Unable to load dashboard.');
         } finally {
-            setCreatingTeacher(false);
+            setLoading(false);
+        }
+    }, [navigate]);
+
+    useEffect(() => {
+        loadDashboard();
+    }, [loadDashboard]);
+
+    useEffect(() => {
+        if (!admin || !location.state?.openAdminNameEditor) return;
+
+        setAdminNameDraft(admin.full_name || '');
+        setAdminNameMessage('');
+        setEditingAdminName(true);
+        navigate(location.pathname, { replace: true, state: null });
+    }, [admin, location.key, location.pathname, location.state, navigate]);
+
+    // Applications waiting for first assignment
+    const unassignedApplications = applications.filter(
+        app => !app.assigned_to
+    );
+
+    // One-time teacher assignment
+    async function assignTeacher(application) {
+        if (!application || actionLoading) return;
+
+        if (application.assigned_to) {
+            setError('This application has already been assigned.');
+            return;
+        }
+
+        if (!selectedTeacher) {
+            setError('Please select a teacher first.');
+            return;
+        }
+
+        const teacher = teachers.find(
+            item => String(item.id) === String(selectedTeacher)
+        );
+
+        if (!teacher) {
+            setError('Selected teacher was not found.');
+            return;
+        }
+
+        const confirmed = window.confirm(
+            `Assign "${application.subject}" to ${teacher.full_name}? This assignment cannot be changed later.`
+        );
+
+        if (!confirmed) return;
+
+        setActionLoading(true);
+        setError('');
+
+        try {
+            const { data: updatedApplication, error: updateError } = await supabase
+                .from('applications')
+                .update({
+                    assigned_to: teacher.id
+                })
+                .eq('id', application.id)
+                .is('assigned_to', null)
+                .select('id, assigned_to')
+                .maybeSingle();
+
+            if (updateError) throw updateError;
+
+            if (!updatedApplication) {
+                throw new Error(
+                    'This application has already been assigned. Please refresh.'
+                );
+            }
+
+            // Notify student
+            const { error: notificationError } = await supabase
+                .from('notifications')
+                .insert({
+                    recipient_id: application.student_id,
+                    application_id: application.id,
+                    title: 'Application Assigned',
+                    message: `Your application "${application.subject}" has been assigned to ${teacher.full_name}.`,
+                    read_at: null
+                });
+
+            if (notificationError) {
+                console.error('Assignment notification error:', notificationError);
+            }
+
+            setSelectedApplication(null);
+            setSelectedTeacher('');
+
+            await loadDashboard();
+
+        } catch (err) {
+            console.error('Teacher assignment error:', err);
+            setError(err.message || 'Unable to assign teacher.');
+        } finally {
+            setActionLoading(false);
+        }
+    }
+
+    // Approve or reject application
+    async function updateApplication(application, newStatus) {
+        if (!application || actionLoading) return;
+
+        const confirmed = window.confirm(
+            `Are you sure you want to ${newStatus === 'Rejected' ? 'reject' : 'approve'} this application?`
+        );
+
+        if (!confirmed) return;
+
+        setActionLoading(true);
+        setError('');
+
+        try {
+            const { error: updateError } = await supabase
+                .from('applications')
+                .update({
+                    status: newStatus
+                })
+                .eq('id', application.id);
+
+            if (updateError) throw updateError;
+
+            const { error: notificationError } = await supabase
+                .from('notifications')
+                .insert({
+                    recipient_id: application.student_id,
+                    application_id: application.id,
+                    title: `Application ${newStatus}`,
+                    message: `Your application "${application.subject}" has been ${newStatus.toLowerCase()} by your department admin.`,
+                    read_at: null
+                });
+
+            if (notificationError) {
+                console.error('Student notification error:', notificationError);
+            }
+
+            setSelectedApplication(null);
+            await loadDashboard();
+
+        } catch (err) {
+            console.error('Application update error:', err);
+            setError(err.message || 'Unable to update application.');
+        } finally {
+            setActionLoading(false);
         }
     }
 
     async function handleLogout() {
-        const { error } = await supabase.auth.signOut({ scope: 'local' });
-        if (error) {
-            setActionError('Could not clear this session. Please try again.');
-            return;
+        try {
+            const { error: logoutError } = await supabase.auth.signOut();
+
+            if (logoutError) throw logoutError;
+
+            navigate('/admin', { replace: true });
+
+        } catch (err) {
+            setError(err.message || 'Unable to log out.');
         }
-        navigate('/admin', { replace: true });
     }
 
-    const statusCounts = applications.reduce((counts, application) => {
-        if (application.status in counts) counts[application.status] += 1;
-        return counts;
-    }, { Pending: 0, Approved: 0, Rejected: 0 });
-    const assignedCount = applications.filter(application => Boolean(application.teacher_id)).length;
-    const unassignedCount = applications.length - assignedCount;
+    // Search and filter all applications
+    const filteredApplications = applications.filter(app => {
+        const needsReview = !app.assigned_to && (app.status || 'pending').toLowerCase() === 'pending';
+        const matchesFilter =
+            filter === 'all' ||
+            (app.status || '').toLowerCase() === filter;
 
-    // Monthly analytics use UTC so month boundaries are consistent for every admin.
-    const now = new Date();
-    const monthlySubmissions = Array.from({ length: 6 }, (_, index) => {
-        const monthDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5 + index, 1));
-        const key = `${monthDate.getUTCFullYear()}-${String(monthDate.getUTCMonth() + 1).padStart(2, '0')}`;
+        const searchText = search.toLowerCase();
+
+        const matchesSearch =
+            (app.subject || '').toLowerCase().includes(searchText) ||
+            (app.student?.full_name || '').toLowerCase().includes(searchText) ||
+            (app.application_type || '').toLowerCase().includes(searchText) ||
+            (app.student?.student_number || '').toLowerCase().includes(searchText) ||
+            (app.assigned_teacher?.full_name || '').toLowerCase().includes(searchText);
+
+        return needsReview && matchesFilter && matchesSearch;
+    });
+    const recentApplications = filteredApplications.slice(0, 5);
+
+    const countStatus = status =>
+        applications.filter(
+            app => (app.status || '').toLowerCase() === status
+        ).length;
+
+    // Teacher statistics
+    const getTeacherStats = teacher => {
+        const assigned = applications.filter(
+            app => String(app.assigned_to) === String(teacher.id)
+        );
+
         return {
-            key,
-            label: monthDate.toLocaleDateString('en', { month: 'short', timeZone: 'UTC' }),
-            count: applications.filter(application => {
-                if (!application.created_at) return false;
-                const submitted = new Date(application.created_at);
-                return !Number.isNaN(submitted.getTime())
-                    && `${submitted.getUTCFullYear()}-${String(submitted.getUTCMonth() + 1).padStart(2, '0')}` === key;
-            }).length,
+            total: assigned.length,
+            pending: assigned.filter(
+                app => (app.status || '').toLowerCase() === 'pending'
+            ).length,
+            approved: assigned.filter(
+                app => (app.status || '').toLowerCase() === 'approved'
+            ).length,
+            rejected: assigned.filter(
+                app => (app.status || '').toLowerCase() === 'rejected'
+            ).length
         };
-    });
-    const typeCounts = Object.entries(applications.reduce((counts, application) => {
-        const type = application.application_type;
-        if (!type) return counts;
-        counts[type] = (counts[type] || 0) + 1;
-        return counts;
-    }, {})).sort(([a], [b]) => a.localeCompare(b));
-    const urgencyCounts = Object.entries(applications.reduce((counts, application) => {
-        const urgency = application.urgency;
-        if (!urgency) return counts;
-        counts[urgency] = (counts[urgency] || 0) + 1;
-        return counts;
-    }, {})).sort(([a], [b]) => a.localeCompare(b));
-    const teacherWorkload = teachers.map(teacher => ({
-        ...teacher,
-        applicationCount: applications.filter(application => application.teacher_id === teacher.id).length,
-    }));
-    const maxMonthlyCount = Math.max(1, ...monthlySubmissions.map(month => month.count));
-    const maxTypeCount = Math.max(1, ...typeCounts.map(([, count]) => count));
-    const maxUrgencyCount = Math.max(1, ...urgencyCounts.map(([, count]) => count));
-    const filteredApplications = applications.filter(application => {
-        const searchText = filters.search.trim().toLocaleLowerCase();
-        const matchesSearch = !searchText || [application.subject, application.description, application.students?.full_name, application.students?.student_number, application.teachers?.full_name]
-            .some(value => String(value ?? '').toLocaleLowerCase().includes(searchText));
-        const applicationDate = dateInputValue(application.created_at);
-        return matchesSearch
-            && (!filters.status || application.status === filters.status)
-            && (!filters.type || application.application_type === filters.type)
-            && (!filters.urgency || application.urgency === filters.urgency)
-            && (!filters.teacher || (filters.teacher === 'unassigned' ? !application.teacher_id : application.teacher_id === filters.teacher))
-            && (!filters.fromDate || applicationDate >= filters.fromDate)
-            && (!filters.toDate || applicationDate <= filters.toDate);
-    });
-    const updateFilter = event => setFilters(current => ({ ...current, [event.target.name]: event.target.value }));
-    const hasFilters = Object.values(filters).some(Boolean);
+    };
+
+    if (loading) {
+        return (
+            <div className="admin-loading">
+                <div className="admin-spinner"></div>
+                <p>Loading Admin Dashboard...</p>
+            </div>
+        );
+    }
+
+    if (!admin) return null;
 
     return (
-        <div className="admin-portal-layout">
+        <div className="admin-layout">
+
             <aside className="admin-sidebar">
-                <img className="admin-portal-logo" src={uetLogo} alt="University of Engineering and Technology Lahore" />
-                <h2>Admin Portal</h2>
-                <nav>
-                    <button type="button" onClick={() => document.getElementById('admin-summary')?.scrollIntoView({ behavior: 'smooth' })}>Dashboard</button>
-                    <button type="button" onClick={() => document.getElementById('manage-teachers')?.scrollIntoView({ behavior: 'smooth' })}>Manage Teachers</button>
-                    <button type="button" onClick={() => document.getElementById('applications')?.scrollIntoView({ behavior: 'smooth' })}>Applications</button>
+
+                <div className="admin-brand">
+                    <img
+                        className="admin-teacher-logo"
+                        src={uetLogo}
+                        alt="UET Lahore"
+                    />
+                    <div>
+                        <h2>UET Lahore</h2>
+                        <span>Department Admin</span>
+                    </div>
+                </div>
+
+                <div className="admin-profile">
+                    <div className="admin-avatar">
+                        {admin.full_name?.charAt(0)?.toUpperCase() || 'A'}
+                    </div>
+                    <div>
+                        <strong>{admin.full_name}</strong>
+                        <span>Department Admin</span>
+                    </div>
+                </div>
+
+                <nav className="admin-navigation">
+                    <Link to="/admin/dashboard" className={location.pathname === '/admin/dashboard' ? 'active' : ''}>
+                        <span>▦</span> Recent Applications
+                    </Link>
+                    <Link to="/admin/applications">
+                        <span>▤</span> All Applications
+                    </Link>
+                    <Link to="/admin/teachers">
+                        <span>♙</span> Teachers
+                    </Link>
+                    <button
+                        className="admin-profile-nav"
+                        type="button"
+                        onClick={() => {
+                            setAdminNameDraft(admin.full_name || '');
+                            setAdminNameMessage('');
+                            setEditingAdminName(true);
+                        }}
+                    >
+                        <span>♙</span> Profile
+                    </button>
                 </nav>
+
+                <button
+                    className="admin-logout"
+                    onClick={handleLogout}
+                >
+                    ↪ Logout
+                </button>
+
             </aside>
-            <main className="admin-dashboard-page">
-            <header className="admin-dashboard-header">
-                <div>
-                    <p className="admin-eyebrow">STUDENT APPLICATION TRACKER</p>
-                    <h1>Application administration</h1>
-                    <p className="admin-muted">Review requests and assign them to the appropriate teacher.</p>
-                </div>
-                <button className="admin-logout-button" type="button" onClick={handleLogout}>Log out</button>
-            </header>
 
-            <section id="admin-summary" className="admin-summary" aria-label="Application summary">
-                <div className="admin-summary-card">
-                    <span>Total applications</span>
-                    <strong>{loading ? '…' : applications.length}</strong>
-                </div>
-                <div className="admin-summary-card">
-                    <span>Pending applications</span>
-                    <strong>{loading ? '…' : statusCounts.Pending}</strong>
-                </div>
-                <div className="admin-summary-card">
-                    <span>Approved applications</span>
-                    <strong>{loading ? '…' : statusCounts.Approved}</strong>
-                </div>
-                <div className="admin-summary-card">
-                    <span>Rejected applications</span>
-                    <strong>{loading ? '…' : statusCounts.Rejected}</strong>
-                </div>
-                <div className="admin-summary-card">
-                    <span>Assigned applications</span>
-                    <strong>{loading ? '…' : assignedCount}</strong>
-                </div>
-                <div className="admin-summary-card">
-                    <span>Unassigned applications</span>
-                    <strong>{loading ? '…' : unassignedCount}</strong>
-                </div>
-            </section>
+            <main className="admin-main">
 
-            <section className="admin-analytics" aria-labelledby="admin-analytics-title">
-                <div className="admin-analytics-heading">
-                    <h2 id="admin-analytics-title">Application analytics</h2>
-                    <p>Overview of all loaded applications. Search filters do not affect these metrics.</p>
-                </div>
-                {loading ? <p className="admin-analytics-empty">Loading analytics…</p> : loadError ? (
-                    <p className="admin-analytics-empty">Analytics are unavailable until the dashboard data loads.</p>
-                ) : applications.length === 0 ? (
-                    <p className="admin-analytics-empty">No application data is available for analytics yet.</p>
-                ) : <div className="admin-analytics-grid">
-                    <section className="admin-analytics-card admin-monthly-chart" aria-labelledby="monthly-chart-title">
-                        <h3 id="monthly-chart-title">Monthly submissions</h3>
-                        <p className="admin-analytics-caption">Last 6 months, grouped by UTC submission month</p>
-                        <div className="admin-monthly-bars" role="img" aria-label={`Monthly submissions: ${monthlySubmissions.map(month => `${month.label} ${month.count}`).join(', ')}`}>
-                            {monthlySubmissions.map(month => <div className="admin-month-column" key={month.key}>
-                                <strong>{month.count}</strong>
-                                <div className="admin-month-track"><span style={{ height: `${(month.count / maxMonthlyCount) * 100}%` }} /></div>
-                                <span className="admin-month-label">{month.label}</span>
-                            </div>)}
+                <header className="admin-topbar">
+                    <div>
+                        <h1>Your Review Required </h1>
+                        <p>{admin.department} Department</p>
+                        <div className="admin-topbar-account">
+                            <span>{admin.full_name}</span>
+                            {adminNameMessage && <span className="admin-name-status" role="status">{adminNameMessage}</span>}
                         </div>
-                    </section>
-                    <section className="admin-analytics-card" aria-labelledby="type-chart-title">
-                        <h3 id="type-chart-title">Application type distribution</h3>
-                        {typeCounts.length === 0 ? <p className="admin-analytics-empty">No application types to show.</p> : <ul className="admin-distribution-list">
-                            {typeCounts.map(([label, count]) => <li key={label}>
-                                <div className="admin-distribution-label"><span>{label}</span><strong>{count}</strong></div>
-                                <div className="admin-distribution-track"><span style={{ width: `${(count / maxTypeCount) * 100}%` }} /></div>
-                            </li>)}
-                        </ul>}
-                    </section>
-                    <section className="admin-analytics-card" aria-labelledby="urgency-chart-title">
-                        <h3 id="urgency-chart-title">Urgency distribution</h3>
-                        {urgencyCounts.length === 0 ? <p className="admin-analytics-empty">No urgency values to show.</p> : <ul className="admin-distribution-list">
-                            {urgencyCounts.map(([label, count]) => <li key={label}>
-                                <div className="admin-distribution-label"><span>{label}</span><strong>{count}</strong></div>
-                                <div className="admin-distribution-track urgency"><span style={{ width: `${(count / maxUrgencyCount) * 100}%` }} /></div>
-                            </li>)}
-                        </ul>}
-                    </section>
-                    <section className="admin-analytics-card admin-workload-card" aria-labelledby="teacher-workload-title">
-                        <h3 id="teacher-workload-title">Teacher workload</h3>
-                        {teacherWorkload.length === 0 ? <p className="admin-analytics-empty">No teachers are available.</p> : <ul className="admin-workload-list">
-                            {teacherWorkload.map(teacher => <li key={teacher.id}>
-                                <span>{teacher.full_name}</span><strong>{teacher.applicationCount}</strong>
-                            </li>)}
-                        </ul>}
-                    </section>
-                </div>}
-            </section>
-
-            <section id="manage-teachers" className="admin-manage-teachers">
-                <div className="admin-panel-heading">
-                    <div>
-                        <h2>Manage teachers</h2>
-                        <p>Create an authorized teacher account. Public teacher registration is not available.</p>
                     </div>
-                </div>
 
-                {teacherFormNotice && <p className="admin-notice" role="status">{teacherFormNotice}</p>}
-                {teacherFormError && <p className="admin-error" role="alert">{teacherFormError}</p>}
-
-                <form className="admin-teacher-form" onSubmit={handleCreateTeacher}>
-                    <label>
-                        Full name
-                        <input name="full_name" value={teacherForm.full_name} onChange={updateTeacherForm} autoComplete="name" maxLength={120} required />
-                    </label>
-                    <label>
-                        Teacher number
-                        <input name="teacher_number" value={teacherForm.teacher_number} onChange={updateTeacherForm} maxLength={50} required />
-                    </label>
-                    <label>
-                        Department
-                        <input name="department" value={teacherForm.department} onChange={updateTeacherForm} maxLength={120} required />
-                    </label>
-                    <label>
-                        Email address
-                        <input name="email" type="email" value={teacherForm.email} onChange={updateTeacherForm} autoComplete="email" required />
-                    </label>
-                    <label>
-                        Temporary password
-                        <input name="temporary_password" type="password" value={teacherForm.temporary_password} onChange={updateTeacherForm} autoComplete="new-password" minLength={8} required />
-                    </label>
-                    <button className="admin-primary-button" type="submit" disabled={creatingTeacher}>
-                        {creatingTeacher ? 'Creating teacher…' : 'Create teacher account'}
+                    <button
+                        className="admin-refresh"
+                        onClick={loadDashboard}
+                        disabled={loading}
+                    >
+                        ↻ Refresh
                     </button>
-                </form>
+                </header>
 
-                <div className="admin-teacher-list">
-                    <h3>Provisioned teachers</h3>
-                    {loading ? (
-                        <p className="admin-empty-state">Loading teacher list…</p>
-                    ) : loadError ? (
-                        <p className="admin-secondary-text">Teacher list is unavailable until the dashboard refresh succeeds.</p>
-                    ) : teachers.length === 0 ? (
-                        <p className="admin-empty-state">No teacher accounts have been provisioned yet.</p>
-                    ) : (
-                        <ul>
-                            {teachers.map(teacher => (
-                                <li key={teacher.id}>
-                                    <strong>{teacher.full_name}</strong>
-                                    <span>{teacher.teacher_number} · {teacher.department || 'Department not set'}</span>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                </div>
-            </section>
-
-            <section id="applications" className="admin-applications-panel">
-                <div className="admin-panel-heading">
-                    <div>
-                        <h2>Submitted applications</h2>
-                        <p>Application status is read-only here. Teachers make decisions.</p>
-                    </div>
-                    <button className="admin-refresh-button" type="button" onClick={loadDashboard} disabled={loading}>
-                        {loading ? 'Loading…' : 'Refresh'}
-                    </button>
-                </div>
-
-                {notice && <p className="admin-notice" role="status">{notice}</p>}
-                {actionError && <p className="admin-error" role="alert">{actionError}</p>}
-                {loadError && (
-                    <div className="admin-error-block" role="alert">
-                        <p>{loadError}</p>
-                        <button className="admin-refresh-button" type="button" onClick={loadDashboard}>Try again</button>
+                {error && (
+                    <div className="admin-error" role="alert">
+                        {error}
+                        <button onClick={() => setError('')}>×</button>
                     </div>
                 )}
-                {!loadError && !loading && applications.length > 0 && <div className="application-filters" role="search" aria-label="Filter applications">
-                    <label>Search<input name="search" value={filters.search} onChange={updateFilter} placeholder="Subject, student, description, teacher" /></label>
-                    <label>Status<select name="status" value={filters.status} onChange={updateFilter}><option value="">All statuses</option>{['Pending', 'Approved', 'Rejected'].map(value => <option key={value}>{value}</option>)}</select></label>
-                    <label>Application type<select name="type" value={filters.type} onChange={updateFilter}><option value="">All types</option>{[...new Set(applications.map(app => app.application_type).filter(Boolean))].sort().map(value => <option key={value}>{value}</option>)}</select></label>
-                    <label>Urgency<select name="urgency" value={filters.urgency} onChange={updateFilter}><option value="">All urgency levels</option>{[...new Set(applications.map(app => app.urgency).filter(Boolean))].sort().map(value => <option key={value}>{value}</option>)}</select></label>
-                    <label>Assigned teacher<select name="teacher" value={filters.teacher} onChange={updateFilter}><option value="">All teachers</option><option value="unassigned">Unassigned</option>{teachers.map(teacher => <option key={teacher.id} value={teacher.id}>{teacher.full_name}</option>)}</select></label>
-                    <label>From date<input type="date" name="fromDate" value={filters.fromDate} onChange={updateFilter} /></label>
-                    <label>To date<input type="date" name="toDate" value={filters.toDate} onChange={updateFilter} /></label>
-                    {hasFilters && <button type="button" className="application-filter-clear" onClick={() => setFilters({ search: '', status: '', type: '', urgency: '', teacher: '', fromDate: '', toDate: '' })}>Clear filters</button>}
-                </div>}
-                {!loadError && loading && <p className="admin-empty-state">Loading applications…</p>}
-                {!loadError && !loading && applications.length === 0 && (
-                    <p className="admin-empty-state">There are no submitted applications yet.</p>
-                )}
-                {!loadError && !loading && applications.length > 0 && filteredApplications.length === 0 && <p className="admin-empty-state">No applications match your search and filters. Adjust or clear the filters to see applications.</p>}
-                {!loadError && !loading && filteredApplications.length > 0 && (
-                    <div className="admin-table-wrap">
-                        <table className="admin-applications-table">
+
+                {/* DASHBOARD STATISTICS */}
+
+                <section id="dashboard" className="admin-stat-grid">
+
+                    <div className="admin-stat-card blue">
+                        <span>Unassigned Applications</span>
+                        <strong>{unassignedApplications.length}</strong>
+                        <small>Waiting for teacher assignment</small>
+                    </div>
+
+                    <div className="admin-stat-card orange">
+                        <span>Pending</span>
+                        <strong>{countStatus('pending')}</strong>
+                        <small>All department applications</small>
+                    </div>
+
+                    <div className="admin-stat-card green">
+                        <span>Approved</span>
+                        <strong>{countStatus('approved')}</strong>
+                        <small>Approved applications</small>
+                    </div>
+
+                    <div className="admin-stat-card red">
+                        <span>Rejected</span>
+                        <strong>{countStatus('rejected')}</strong>
+                        <small>Rejected applications</small>
+                    </div>
+
+                </section>
+
+                {/* NEW / UNASSIGNED APPLICATIONS */}
+
+                <section className="admin-section">
+
+                    <div className="admin-section-heading">
+                        <div>
+                            <h2>New Applications</h2>
+                            <p>Applications waiting for teacher assignment.</p>
+                        </div>
+                    </div>
+
+                    <div className="admin-table-wrapper">
+                        <table className="admin-table">
+
                             <thead>
                                 <tr>
                                     <th>Student</th>
                                     <th>Application</th>
                                     <th>Urgency</th>
-                                    <th>Submitted</th>
                                     <th>Status</th>
-                                    <th>Assigned teacher</th>
+                                    <th>Assignment</th>
+                                    <th aria-label="View"></th>
                                 </tr>
                             </thead>
+
                             <tbody>
-                                {filteredApplications.map(application => (
-                                    <tr key={application.id}>
+                                {unassignedApplications.map(app => (
+                                    <tr key={app.id}>
                                         <td>
-                                            <strong>{application.students?.full_name || 'Student details unavailable'}</strong>
-                                            <span className="admin-secondary-text">{application.students?.student_number || '—'}</span>
-                                            <span className="admin-secondary-text">
-                                                {[application.students?.department, application.students?.semester ? `Semester ${application.students.semester}` : null].filter(Boolean).join(' · ') || '—'}
+                                            <strong>{app.student?.full_name || 'Unknown'}</strong>
+                                            <small>{app.student?.student_number || 'No student ID'}</small>
+                                        </td>
+
+                                        <td>
+                                            <strong>{app.subject}</strong>
+                                            <small>{app.application_type}</small>
+                                        </td>
+
+                                        <td>
+                                            <span className={`admin-urgency ${(app.urgency || '').toLowerCase()}`}>
+                                                {app.urgency || 'Normal'}
                                             </span>
                                         </td>
+
                                         <td>
-                                            <strong>{application.application_type}</strong>
-                                            <span className="admin-secondary-text">{application.subject}</span>
-                                            <span className="admin-description">{application.description}</span>
-                                        </td>
-                                        <td>{application.urgency}</td>
-                                        <td>{formatDate(application.created_at)}</td>
-                                        <td>
-                                            <span className={`admin-status admin-status-${String(application.status).toLowerCase()}`}>
-                                                {application.status}
+                                            <span className={`admin-status ${(app.status || 'pending').toLowerCase()}`}>
+                                                {app.status || 'Pending'}
                                             </span>
                                         </td>
+
                                         <td>
-                                            <div className="admin-assignment-control">
-                                                <select
-                                                    aria-label={`Assign ${application.application_type} to a teacher`}
-                                                    value={assignmentValues[application.id] ?? ''}
-                                                    onChange={event => setAssignmentValues(current => ({ ...current, [application.id]: event.target.value }))}
-                                                    disabled={teachers.length === 0 || assigningId === application.id}
-                                                >
-                                                    <option value="">{teachers.length ? 'Choose a teacher' : 'No teachers available'}</option>
-                                                    {teachers.map(teacher => (
-                                                        <option key={teacher.id} value={teacher.id}>
-                                                            {teacher.full_name} ({teacher.teacher_number})
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleAssignment(application)}
-                                                    disabled={!assignmentValues[application.id] || assignmentValues[application.id] === application.teacher_id || assigningId === application.id}
-                                                >
-                                                    {assigningId === application.id ? 'Saving…' : application.teacher_id ? 'Reassign' : 'Assign'}
-                                                </button>
-                                            </div>
-                                            {application.teacher_id && (
-                                                <span className="admin-secondary-text admin-current-assignment">
-                                                    Current: {application.teachers?.full_name || 'Assigned teacher'}
-                                                </span>
-                                            )}
+                                            <span className="admin-status pending">
+                                                Not Assigned
+                                            </span>
+                                        </td>
+
+                                        <td>
+                                            <button
+                                                className="admin-view-button"
+                                                onClick={() => {
+                                                    setSelectedApplication(app);
+                                                    setSelectedTeacher('');
+                                                    setError('');
+                                                    const savedAnalysis = readApplicationAnalysisCache(app.ai_summary);
+                                                    setReviewAnalysis(savedAnalysis?.analysis || null);
+                                                    setReviewAnalysisWarnings(savedAnalysis?.document_warnings || []);
+                                                    setReviewAnalysisError('');
+                                                }}
+                                            >
+                                                View
+                                            </button>
                                         </td>
                                     </tr>
                                 ))}
+
+                                {unassignedApplications.length === 0 && (
+                                    <tr>
+                                        <td colSpan="6" className="admin-empty">
+                                            No unassigned applications.
+                                        </td>
+                                    </tr>
+                                )}
                             </tbody>
+
                         </table>
                     </div>
-                )}
-            </section>
+
+                </section>
+
+                {/* ALL APPLICATIONS
+
+                <section id="applications" className="admin-section">
+
+                    <div className="admin-section-heading">
+                        <div>
+                            <h2>All Applications</h2>
+                            <p>View assigned and unassigned applications.</p>
+                        </div>
+                    </div>
+
+                    <div className="admin-toolbar">
+
+                        <input
+                            type="search"
+                            placeholder="Search student, application or teacher..."
+                            value={search}
+                            onChange={event => setSearch(event.target.value)}
+                        />
+
+                        <select
+                            value={filter}
+                            onChange={event => setFilter(event.target.value)}
+                        >
+                            <option value="all">All Applications</option>
+                            <option value="pending">Pending</option>
+                            <option value="approved">Approved</option>
+                            <option value="rejected">Rejected</option>
+                        </select>
+
+                    </div>
+
+                    <div className="admin-table-wrapper">
+                        <table className="admin-table">
+
+                            <thead>
+                                <tr>
+                                    <th>Student</th>
+                                    <th>Application</th>
+                                    <th>Urgency</th>
+                                    <th>Status</th>
+                                    <th>Assignment Status</th>
+                                    <th>Assigned Teacher</th>
+                                    <th aria-label="View"></th>
+                                </tr>
+                            </thead>
+
+                            <tbody>
+                                {recentApplications.map(app => (
+                                    <tr key={app.id}>
+
+                                        <td>
+                                            <strong>{app.student?.full_name || 'Unknown'}</strong>
+                                            <small>{app.student?.student_number || 'No student ID'}</small>
+                                        </td>
+
+                                        <td>
+                                            <strong>{app.subject}</strong>
+                                            <small>{app.application_type}</small>
+                                        </td>
+
+                                        <td>
+                                            <span className={`admin-urgency ${(app.urgency || '').toLowerCase()}`}>
+                                                {app.urgency || 'Normal'}
+                                            </span>
+                                        </td>
+
+                                        <td>
+                                            <span className={`admin-status ${(app.status || 'pending').toLowerCase()}`}>
+                                                {app.status || 'Pending'}
+                                            </span>
+                                        </td>
+
+                                        <td>
+                                            <span className={`admin-status ${app.assigned_to ? 'approved' : 'pending'
+                                                }`}>
+                                                {app.assignment_status}
+                                            </span>
+                                        </td>
+
+                                        <td>
+                                            <strong>
+                                                {app.assigned_teacher?.full_name ||
+                                                    (app.assigned_to
+                                                        ? 'Teacher details unavailable'
+                                                        : '—')}
+                                            </strong>
+
+                                            {app.assigned_teacher?.email && (
+                                                <small>{app.assigned_teacher.email}</small>
+                                            )}
+                                        </td>
+
+                                        <td>
+                                            <button
+                                                className="admin-view-button"
+                                                onClick={() => {
+                                                    setSelectedApplication(app);
+                                                    setSelectedTeacher('');
+                                                    setError('');
+                                                    const savedAnalysis = readApplicationAnalysisCache(app.ai_summary);
+                                                    setReviewAnalysis(savedAnalysis?.analysis || null);
+                                                    setReviewAnalysisWarnings(savedAnalysis?.document_warnings || []);
+                                                    setReviewAnalysisError('');
+                                                }}
+                                            >
+                                                View
+                                            </button>
+                                        </td>
+
+                                    </tr>
+                                ))}
+
+                                {recentApplications.length === 0 && (
+                                    <tr>
+                                        <td colSpan="7" className="admin-empty">
+                                            No applications found.
+                                        </td>
+                                    </tr>
+                                )}
+                            </tbody>
+
+                        </table>
+                    </div>
+
+                </section> */}
+
+                {/* TEACHERS */}
+
+                <section id="teachers" className="admin-section">
+
+                    <div className="admin-section-heading">
+                        <div>
+                            <h2>Department Teachers</h2>
+                            <p>Track teachers and their assigned applications.</p>
+                        </div>
+
+                        <span className="admin-teacher-count">
+                            {teachers.length} Teachers
+                        </span>
+                    </div>
+
+                    <div className="admin-teacher-grid">
+
+                        {teachers.map(teacher => {
+                            const stats = getTeacherStats(teacher);
+
+                            return (
+                                <div className="admin-teacher-card" key={teacher.id}>
+
+                                    <div className="admin-avatar">
+                                        {teacher.full_name?.charAt(0)?.toUpperCase() || 'T'}
+                                    </div>
+
+                                    <div>
+                                        <strong>{teacher.full_name}</strong>
+                                        <p>{teacher.email}</p>
+                                        <small>{teacher.department}</small>
+                                    </div>
+
+                                    <div className="admin-teacher-stats">
+                                        <div>
+                                            <strong>{stats.total}</strong>
+                                            <small>Assigned</small>
+                                        </div>
+
+                                        <div>
+                                            <strong>{stats.pending}</strong>
+                                            <small>Pending</small>
+                                        </div>
+
+                                        <div>
+                                            <strong>{stats.approved}</strong>
+                                            <small>Approved</small>
+                                        </div>
+
+                                        <div>
+                                            <strong>{stats.rejected}</strong>
+                                            <small>Rejected</small>
+                                        </div>
+                                    </div>
+
+                                </div>
+                            );
+                        })}
+
+                        {teachers.length === 0 && (
+                            <p className="admin-empty">
+                                No teachers registered in this department yet.
+                            </p>
+                        )}
+
+                    </div>
+
+                </section>
+
             </main>
+
+            {editingAdminName && (
+                <div
+                    className="admin-name-modal-overlay"
+                    onClick={() => {
+                        if (!adminNameSaving) setEditingAdminName(false);
+                    }}
+                >
+                    <section
+                        className="admin-name-modal"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="admin-name-modal-title"
+                        onClick={event => event.stopPropagation()}
+                    >
+                        <h2 id="admin-name-modal-title">Edit Name</h2>
+                        <form onSubmit={saveAdminName}>
+                            <label htmlFor="admin-profile-name">Full name</label>
+                            <input
+                                id="admin-profile-name"
+                                type="text"
+                                value={adminNameDraft}
+                                onChange={event => setAdminNameDraft(event.target.value)}
+                                autoComplete="name"
+                                autoFocus
+                                disabled={adminNameSaving}
+                            />
+                            {adminNameMessage && <p className="admin-name-modal-message" role="alert">{adminNameMessage}</p>}
+                            <div className="admin-name-edit-actions">
+                                <button className="admin-approve-button" type="submit" disabled={adminNameSaving}>
+                                    {adminNameSaving ? 'Saving…' : 'Save name'}
+                                </button>
+                                <button
+                                    className="admin-name-cancel"
+                                    type="button"
+                                    disabled={adminNameSaving}
+                                    onClick={() => {
+                                        setAdminNameDraft(admin.full_name || '');
+                                        setAdminNameMessage('');
+                                        setEditingAdminName(false);
+                                    }}
+                                >
+                                    Cancel
+                                </button>
+                            </div>
+                        </form>
+                    </section>
+                </div>
+            )}
+
+            {/* APPLICATION DETAILS MODAL */}
+
+            {selectedApplication && (
+                <div
+                    className="admin-modal-overlay"
+                    onClick={() => {
+                        if (!actionLoading) {
+                            setSelectedApplication(null);
+                        }
+                    }}
+                >
+
+                    <div
+                        className="admin-modal"
+                        onClick={event => event.stopPropagation()}
+                    >
+
+                        <div className="admin-modal-heading">
+                            <div>
+                                <h2>Review Application</h2>
+                                <p>Analyze and choose an action for this application.</p>
+                            </div>
+
+                            <button
+                                disabled={actionLoading}
+                                onClick={() => setSelectedApplication(null)}
+                            >
+                                ×
+                            </button>
+                        </div>
+
+                        <details className="admin-full-application">
+                            <summary>View Full Application</summary>
+                            <div className="admin-application-details">
+                                <p><strong>Student:</strong> {selectedApplication.student?.full_name || 'Unknown'}</p>
+                                <p><strong>Student ID:</strong> {selectedApplication.student?.student_number || 'Not provided'}</p>
+                                <p><strong>Application Type:</strong> {selectedApplication.application_type}</p>
+                                <p><strong>Subject:</strong> {selectedApplication.subject}</p>
+                                <p><strong>Content:</strong></p>
+                                <div className="admin-application-content">
+                                    {selectedApplication.content || 'No application content.'}
+                                </div>
+                            </div>
+                        </details>
+
+                        <div className="admin-ai-review">
+                            <h3>AI Application Intelligence</h3>
+                            <button
+                                type="button"
+                                className="admin-approve-button"
+                                onClick={() => analyzeSelectedApplication(selectedApplication)}
+                                disabled={reviewAnalysisLoading}
+                                aria-busy={reviewAnalysisLoading}
+                            >
+                                {reviewAnalysisLoading
+                                    ? 'Analyzing application…'
+                                    : reviewAnalysis
+                                        ? 'Regenerate Analysis'
+                                        : reviewAnalysisError
+                                            ? 'Retry Analysis'
+                                            : 'Analyze Application'}
+                            </button>
+                            {reviewAnalysisError && <p className="admin-analysis-error" role="alert">{reviewAnalysisError}</p>}
+                            {reviewAnalysisLoading && <p role="status">Analyzing the application text…</p>}
+                            {reviewAnalysisWarnings.map((item, index) => <p className="admin-analysis-warning" role="status" key={`${item.code}-${index}`}>{item.message}</p>)}
+                            {reviewAnalysis && !reviewAnalysisLoading && <div className="admin-analysis-results" aria-live="polite">
+                                <h4>Application summary</h4>
+                                <p>{reviewAnalysis.application_summary || 'No summary was returned.'}</p>
+                                <h4>Main issue</h4>
+                                <p>{reviewAnalysis.main_issue || 'No main issue was identified.'}</p>
+                                <h4>Detected category</h4>
+                                <p>{reviewAnalysis.detected_category || 'Not identified.'}</p>
+                                <h4>Recommendations</h4>
+                                {renderAnalysisList(reviewAnalysis.recommended_next_steps)}
+                                <h4>Important information</h4>
+                                {renderAnalysisList(reviewAnalysis.important_information)}
+                                <h4>Missing information</h4>
+                                {renderAnalysisList(reviewAnalysis.missing_information)}
+                                <h4>Unclear details</h4>
+                                {renderAnalysisList(reviewAnalysis.unclear_details)}
+                                <h4>Suggested questions</h4>
+                                {renderAnalysisList(reviewAnalysis.suggested_questions)}
+                                <h4>Recommended urgency</h4>
+                                <p>{reviewAnalysis.urgency_recommendation || 'Normal'}</p>
+                                <h4>Urgency reasoning</h4>
+                                <p>{reviewAnalysis.urgency_reasoning || 'No urgency reason was returned.'}</p>
+                            </div>}
+                        </div>
+
+                        {/* Show assignment controls only if not assigned */}
+
+                        {!selectedApplication.assigned_to && (
+
+                            <div className="admin-forward-box">
+
+                                <h3>Assign to Teacher</h3>
+
+                                <p>
+                                    Select a teacher from your department.
+                                    Assignment cannot be changed later.
+                                </p>
+
+                                <select
+                                    aria-label="Select application teacher"
+                                    value={selectedTeacher}
+                                    onChange={event => setSelectedTeacher(event.target.value)}
+                                    disabled={actionLoading}
+                                >
+                                    <option value="">Select a teacher</option>
+
+                                    {teachers.map(teacher => (
+                                        <option key={teacher.id} value={teacher.id}>
+                                            {teacher.full_name} · {teacher.department}
+                                        </option>
+                                    ))}
+                                </select>
+
+                                <button
+                                    className="admin-approve-button"
+                                    onClick={() => assignTeacher(selectedApplication)}
+                                    disabled={actionLoading || !selectedTeacher}
+                                >
+                                    {actionLoading ? 'Saving...' : 'Assign to Teacher'}
+                                </button>
+
+                            </div>
+
+                        )}
+
+                        {selectedApplication.assigned_to && (
+                            <div className="admin-forward-box">
+                                <h3>Already Assigned</h3>
+                                <p>
+                                    This application has already been assigned to{' '}
+                                    <strong>
+                                        {selectedApplication.assigned_teacher?.full_name ||
+                                            'a teacher whose details are unavailable'}
+                                    </strong>.
+                                    Reassignment is disabled.
+                                </p>
+                            </div>
+                        )}
+
+                        <div className="admin-decision-buttons">
+
+                            <button
+                                className="admin-approve-button"
+                                onClick={() => updateApplication(selectedApplication, 'Approved')}
+                                disabled={actionLoading}
+                            >
+                                Approve
+                            </button>
+
+                            <button
+                                className="admin-reject-button"
+                                onClick={() => updateApplication(selectedApplication, 'Rejected')}
+                                disabled={actionLoading}
+                            >
+                                Reject
+                            </button>
+
+                        </div>
+
+                    </div>
+                </div>
+            )}
+
         </div>
     );
 }
